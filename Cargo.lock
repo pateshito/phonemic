@@ -3093,7 +3093,7 @@ dependencies = [
 
 [[package]]
 name = "phonemic"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3120,7 +3120,7 @@ dependencies = [
 
 [[package]]
 name = "phonemic-android"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "android_logger",
  "anyhow",
@@ -3138,7 +3138,7 @@ dependencies = [
 
 [[package]]
 name = "phonemic-codec"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "opus",
  "phonemic-protocol",
@@ -3148,7 +3148,7 @@ dependencies = [
 
 [[package]]
 name = "phonemic-crypto"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "blake2 0.11.0",
  "serde",
@@ -3159,7 +3159,7 @@ dependencies = [
 
 [[package]]
 name = "phonemic-net"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "log",
  "phonemic-codec",
@@ -3172,7 +3172,7 @@ dependencies = [
 
 [[package]]
 name = "phonemic-protocol"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "postcard",
  "serde",

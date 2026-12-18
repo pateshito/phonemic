@@ -1,25 +1,51 @@
 # PhoneMic
 
-Usa el micrófono de tu celular Android como micrófono real de tu PC con Linux.
-El PC crea un dispositivo de entrada **nativo de PipeWire** llamado **"PhoneMic"**,
-que aparece en Discord, Vesktop, OBS, navegadores, juegos y en el mezclador de KDE
-como cualquier otro micrófono. No usa módulos de PulseAudio ni servidores externos:
-todo pasa en tu red local o por el cable USB.
+Usa el micrófono de tu celular Android como micrófono real de tu PC con **Linux** o
+**Windows**. En Linux el PC crea un dispositivo de entrada **nativo de PipeWire**
+llamado **"PhoneMic"**, que aparece en Discord, Vesktop, OBS, navegadores, juegos y
+en el mezclador de KDE como cualquier otro micrófono. En Windows el audio sale por
+**VB-CABLE** (ver [por qué](#por-qué-windows-necesita-vb-cable)). No usa servidores
+externos: todo pasa en tu red local o por el cable USB.
 
-> **Estado del proyecto: en desarrollo (Fase 5 de 6).**
+> **Estado del proyecto: en desarrollo (Fase 6 de 6).**
 > Funciona de punta a punta: la **app de Android** captura el micrófono y lo manda
 > al PC por **USB** (el túnel se crea solo al enchufar el cable) o por **Wi-Fi**
 > (el celular encuentra al PC solo, o escaneas un QR), cifrado y emparejado con un
-> código de 6 dígitos. El PC lo expone como el micrófono "PhoneMic". Probado con un
-> Poco C85 (Android 16). Falta la interfaz gráfica del PC y el empaquetado (Fase 6).
-> Ver [Hoja de ruta](#hoja-de-ruta).
+> código de 6 dígitos. El PC tiene **ventana propia** e **instaladores** para Linux
+> (`install.sh`) y Windows (un `.exe`). Probado con un Poco C85 (Android 16) en
+> CachyOS; Windows probado con Wine. Ver [Hoja de ruta](#hoja-de-ruta).
+
+## Instalación rápida
+
+**Linux** (Arch/CachyOS, Debian/Ubuntu, Fedora, openSUSE):
+
+```bash
+git clone https://github.com/pateshito/phonemic.git && cd phonemic && ./install.sh
+```
+
+Instala lo que falte (pide tu contraseña para eso), compila y deja **PhoneMic** en el
+menú de aplicaciones. Para quitarlo: `./install.sh --uninstall`.
+
+**Windows 10/11:** baja `PhoneMic-x.y.z-windows.exe` de
+[Releases](https://github.com/pateshito/phonemic/releases) y ábrelo. La primera vez
+ofrece **instalarse** (menú Inicio y, si quieres, escritorio; se desinstala desde
+*Aplicaciones instaladas*). Después la ventana te guía para instalar
+[VB-CABLE](https://vb-audio.com/Cable/) (gratis): en Discord eliges **"CABLE
+Output"** como micrófono. Windows SmartScreen puede advertir que el programa no
+está firmado: *Más información → Ejecutar de todas formas*.
+
+**Celular:** baja el `.apk` de [Releases](https://github.com/pateshito/phonemic/releases)
+desde el celular y ábrelo.
+
+Con PhoneMic abierto en el PC, abre la app en el celular: por Wi-Fi escanea el QR de
+la ventana (o toca tu PC en la lista), por cable elige USB. Detalles abajo.
 
 ---
 
 ## Índice
 
 1. [Requisitos](#requisitos)
-2. [Instalación desde el código](#instalación-desde-el-código)
+2. [Instalación desde el código](#instalación-desde-el-código) (ver también la [instalación rápida](#instalación-rápida))
 3. [Usarlo con el celular](#usarlo-con-el-celular)
 4. [Probarlo sin celular](#probarlo-sin-celular)
 5. [Opciones de la línea de comandos](#opciones-de-la-línea-de-comandos)
@@ -161,27 +187,21 @@ adb install -r dist/phonemic-release.apk
 
 ### Por USB (menor latencia)
 
-**1.** Arranca el receptor en el PC:
+**1.** Abre **PhoneMic** en el PC (menú de aplicaciones, o `phonemic` en la terminal).
 
-```bash
-./target/release/phonemic
-```
+**2.** Conecta el cable. PhoneMic detecta el celular y crea el túnel solo
+(`adb reverse`); en la ventana, en *Por cable USB*, aparece
+*"25078PC3EG: listo. En la app elige USB y toca Conectar."*
 
-**2.** Conecta el cable. El receptor detecta el celular y crea el túnel solo
-(`adb reverse`); en la terminal aparece:
-
-```
-INFO  celular por USB: 25078PC3EG → túnel listo (toca Conectar en modo USB)
-```
-
-Si en vez de eso dice *"sin autorizar"*, desbloquea el celular y acepta
+Si en vez de eso dice que lo desbloquees, desbloquea el celular y acepta
 *"¿Permitir depuración USB?"*. El túnel se rehace solo cada vez que desconectas y
 vuelves a conectar el cable. (Para desactivarlo: `--no-adb`.)
 
 **3.** En la app elige **USB** y toca **Conectar**. Acepta el permiso de micrófono.
 
-**4.** La primera vez, el celular y la terminal del PC muestran el mismo código de
-6 dígitos. Si coincide, toca *Sí, coincide* en el celular y responde `s` en el PC.
+**4.** La primera vez, el celular y el PC muestran el mismo código de 6 dígitos.
+Si coincide, toca *Sí, coincide* en los dos (en modo `--headless`, responde `s` en
+la terminal).
 Las siguientes veces conecta sin preguntar.
 
 **5.** Elige **PhoneMic** como micrófono en tu app (ver
@@ -199,7 +219,7 @@ Hay tres formas de decirle a la app dónde está el PC:
   abierto en la red. Toca el tuyo. Para que funcione, el firewall del PC tiene que
   dejar pasar mDNS (puerto **5353/udp**, ver
   [Solución de problemas](#el-celular-no-conecta-por-wi-fi-firewall)).
-- **Con el QR:** al arrancar, el receptor muestra un código QR en la terminal.
+- **Con el QR:** la ventana de PhoneMic muestra un código QR (en `--headless`, en la terminal).
   Escanéalo con la cámara (o la app *Escáner* de Xiaomi) y abre el enlace: la app
   queda configurada.
 - **A mano:** escribe la IP que el receptor muestra debajo del QR
@@ -350,7 +370,10 @@ nodos de un cliente cuando este se desconecta.
   --name <NOMBRE>           Nombre que ven las apps                   [PhoneMic]
   --media-class <CLASE>     media.class del nodo                      [Audio/Source]
   --latency-frames <N>      Cuántum pedido a PipeWire (480 = 10 ms)   [480]
-  --headless                Sin interfaz (hasta la Fase 6 siempre es así)
+  --headless                Sin ventana, todo en la terminal (solo Linux; también si no hay pantalla)
+  --install                 Windows: instalar sin preguntar
+  --no-install              Windows: abrir sin ofrecer instalar
+  --uninstall               Windows: desinstalar
   --quiet                   No imprimir el estado cada segundo
   --no-adb                  No crear el túnel USB automáticamente
   --no-mdns                 No anunciarse en la red (la app no lo encuentra sola)
@@ -380,7 +403,22 @@ Más detalle en los logs con `RUST_LOG=debug`.
 |---|---|
 | `~/.config/phonemic/identity.json` | Clave permanente de este PC (permisos 0600) |
 | `~/.config/phonemic/trusted.json` | Celulares emparejados. Borra una entrada para "olvidar" un dispositivo |
+| `~/.config/phonemic/settings.json` | Preferencias de la ventana (ganancia) |
 | `~/.config/phonemic/test-client/` | Identidad y confianza del cliente de prueba |
+
+En Windows están en `%APPDATA%\PhoneMic` y el programa en
+`%LOCALAPPDATA%\Programs\PhoneMic`. Los celulares emparejados también se pueden
+olvidar desde la ventana.
+
+### Por qué Windows necesita VB-CABLE
+
+Para que aparezca un micrófono nuevo en Windows hace falta un **driver de audio
+en modo kernel**, y Windows solo carga drivers firmados por Microsoft (certificado
+EV pagado y aprobación de Microsoft). Eso no es viable para un proyecto así, y por
+eso apps como WO Mic o VoiceMeeter usan su propio driver o uno de terceros.
+[VB-CABLE](https://vb-audio.com/Cable/) es gratuito y ya está firmado: PhoneMic
+le manda el audio a su lado *"CABLE Input"* y las apps lo leen del lado *"CABLE
+Output"*. PhoneMic lo detecta solo, incluso si lo instalas con la ventana abierta.
 
 ---
 
@@ -586,12 +624,15 @@ phonemic/
 │   ├── crypto/         identidad, Noise XX, código de 6 dígitos, dispositivos de confianza
 │   └── net/            servidor y cliente tokio (TCP+UDP), emparejamiento, reconexión
 │       └── tests/      pruebas de red reales sobre localhost
-├── pc/                 receptor `phonemic` (PipeWire) como biblioteca + binario
+├── pc/                 receptor `phonemic`: ventana (egui), motor, salida PipeWire / VB-CABLE
 │   ├── examples/       send_pc_mic: cliente de prueba que hace de celular
 │   └── tests/          prueba de integración celular → PC en memoria
 ├── android/
 │   ├── rust/           motor nativo: AAudio, puente JNI y lógica (tests en el PC)
 │   └── app/            app Kotlin mínima: pantalla, servicio en primer plano, permisos
+├── assets/             ícono (SVG, PNG, ICO)
+├── install.sh          instalador para Linux (compila y agrega al menú)
+├── build-windows.sh    compila el .exe de Windows desde Linux (mingw)
 ├── build-android.sh    compila el motor para cada ABI y el APK firmado
 └── docs/PLAN.md        árbol objetivo, fases y decisiones técnicas
 ```
@@ -618,6 +659,15 @@ Para revisar también el código que solo compila para Android (AAudio y JNI):
 ./build-android.sh --debug --abi arm64-v8a
 ```
 
+Para compilar el `.exe` de Windows desde Linux (necesita `mingw-w64-gcc` y
+`rustup target add x86_64-pc-windows-gnu`):
+
+```bash
+./build-windows.sh
+```
+
+Queda en `dist/PhoneMic-<versión>-windows.exe`. Se puede probar con Wine.
+
 Reglas del proyecto: nada de `unsafe` fuera de los bindings FFI/JNI
 (`unsafe_code = "forbid"` en el workspace; en `android/rust` es `deny` y solo
 `aaudio.rs` y las funciones JNI lo permiten, cada bloque documentado), ninguna
@@ -635,4 +685,5 @@ limpio.
 | 3 | Receptor de red en el PC + cliente de prueba que envía el micrófono del propio PC | ✅ Hecha |
 | 4 | App Android: captura AAudio, Opus, envío, Foreground Service | ✅ Hecha |
 | 5 | Modo USB (`adb reverse` automático) y modo Wi-Fi (mDNS, QR, emparejamiento) | ✅ Hecha |
-| 6 | Interfaz (Slint), bandeja de KDE, reconexión, supresión de ruido, PKGBUILD, systemd | ⏳ |
+| 6 | Ventana (egui), instaladores para Linux (`install.sh`) y Windows (`.exe` + VB-CABLE) | ✅ Hecha |
+| — | Pendiente: bandeja del sistema, supresión de ruido en el PC, PKGBUILD | ⏳ |

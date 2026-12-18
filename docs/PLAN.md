@@ -162,3 +162,25 @@ phonemic/
     "No se encontró el PC en IP… firewall…", huella distinta del QR, etc.
 31. **La pregunta de emparejamiento en la terminal pausa la línea de estado** (antes la
     tapaba y parecía que el PC no respondía).
+
+### Fase 6
+
+32. **egui (eframe) en vez de Slint** para la ventana: sin lenguaje de marcado aparte,
+    compila igual para Linux y Windows (también cruzado con mingw) y no tiene licencia
+    dual. Corre en el hilo principal; PipeWire pasa a su propio hilo y se cierra con
+    un temporizador que mira una bandera (las señales de pipewire-rs exigen el hilo
+    `main`, así que solo se registran en `--headless`).
+33. **Motor separado de la salida** (`engine.rs` / `output.rs`): red, reproducción, adb y
+    mDNS son iguales en los dos modos y en los dos sistemas; cambia solo quién vacía el ring.
+34. **Windows con VB-CABLE.** Un micrófono propio requiere un driver de kernel firmado por
+    Microsoft (inviable). La salida usa cpal (WASAPI) hacia "CABLE Input", con conversión
+    de frecuencia lineal si el dispositivo no está a 48 kHz, y se reintenta cada 2 s para
+    detectar VB-CABLE instalado con la app abierta.
+35. **El `.exe` es su propio instalador**: la primera vez se copia a
+    `%LOCALAPPDATA%\Programs\PhoneMic`, crea el acceso del menú Inicio y la entrada de
+    desinstalación en HKCU. Sin permisos de administrador ni NSIS/Inno Setup; el manifiesto
+    `asInvoker` evita que Windows lo eleve por llamarse "instalador".
+36. **`install.sh` compila en el equipo** en vez de distribuir un binario: PipeWire y glibc
+    varían entre distros. Se instala por usuario en `~/.local`.
+37. **Ganancia en vivo** como atómico en `StreamStats`: la ventana la cambia sin tocar el
+    hilo de audio.

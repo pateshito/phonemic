@@ -17,7 +17,7 @@ use anyhow::Result;
 use anyhow::Context as _;
 use clap::Parser;
 use log::info;
-use phonemic::engine::{Engine, EngineConfig};
+use phonemic::engine::EngineConfig;
 use phonemic::gui::{self, GuiOptions, PhoneMicApp, Screen};
 #[cfg(target_os = "linux")]
 use phonemic::{discovery, meter::db_to_gain};
@@ -75,6 +75,10 @@ struct Args {
     #[arg(long)]
     uninstall: bool,
 
+    /// Windows: instalar sin preguntar (sin abrir la ventana).
+    #[arg(long)]
+    install: bool,
+
     /// No imprimir el estado cada segundo.
     #[arg(long)]
     quiet: bool,
@@ -95,6 +99,13 @@ struct Args {
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let args = Args::parse();
+
+    #[cfg(windows)]
+    if args.install {
+        let exe = phonemic::win_install::install(true)?;
+        info!("instalado en {}", exe.display());
+        return Ok(());
+    }
 
     #[cfg(target_os = "linux")]
     if args.test_tone {
@@ -157,6 +168,7 @@ fn run_gui(args: &Args, engine: EngineConfig) -> Result<()> {
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
+    use phonemic::engine::Engine;
     use phonemic::meter::{StreamStats, to_dbfs, vu_bar};
     use phonemic::receiver::{RING_CAPACITY, Receiver};
     use phonemic::tone::ToneGenerator;
