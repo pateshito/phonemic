@@ -107,6 +107,8 @@ impl AudioSink for Receiver {
     }
 
     fn packet(&self, seq: u32, header: &AudioHeader, payload: &[u8], arrival_us: u64) {
+        // Diagnóstico de tiempos de llegada: RUST_LOG=phonemic::receiver=trace
+        log::trace!("pkt {seq} {} {arrival_us}", header.timestamp);
         let mut st = self.lock();
         if st.codec == Some(header.codec) {
             st.jb.push(seq, header.timestamp, arrival_us, payload);
