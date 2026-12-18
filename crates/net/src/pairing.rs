@@ -21,6 +21,10 @@ pub struct PairingPrompt {
     pub fingerprint: String,
     /// Código de 6 dígitos (usar `phonemic_crypto::format_sas` para mostrarlo).
     pub sas: u32,
+    /// `false` si este lado ya confía en el otro (lo conoce, o lo verificó por QR):
+    /// solo hay que *mostrar* el código para que el otro lado lo compare, y la
+    /// respuesta por `reply` se ignora.
+    pub needs_answer: bool,
     pub reply: oneshot::Sender<bool>,
 }
 
@@ -40,8 +44,11 @@ async fn expect_pairing<R: AsyncRead + Unpin>(ch: &mut ControlChannel<R>) -> Res
     }
 }
 
-/// Ejecuta la negociación. `ask` se llama solo si hay que confirmar el código y
-/// devuelve el receptor de la respuesta del usuario.
+/// Ejecuta la negociación. `ask(needs_answer)` se llama solo si hay que mostrar el
+/// código y devuelve el receptor de la respuesta del usuario.
+///
+/// Si este lado ya confía en el otro y el otro no, este lado acepta solo
+/// (`ask(false)`, solo para mostrar el código) y el otro lado es quien confirma.
 pub async fn negotiate<R, F>(
     ch: &mut ControlChannel<R>,
     locally_trusted: bool,
@@ -49,7 +56,7 @@ pub async fn negotiate<R, F>(
 ) -> Result<PairingOutcome, NetError>
 where
     R: AsyncRead + Unpin,
-    F: FnOnce() -> oneshot::Receiver<bool>,
+    F: FnOnce(bool) -> oneshot::Receiver<bool>,
 {
     let mine = if locally_trusted {
         PairingDecision::Trusted
@@ -69,8 +76,13 @@ where
         _ => {}
     }
 
-    let rx = ask();
-    let accepted = matches!(timeout(PAIRING_TIMEOUT, rx).await, Ok(Ok(true)));
+    let accepted = if mine == PairingDecision::Trusted {
+        drop(ask(false));
+        true
+    } else {
+        let rx = ask(true);
+        matches!(timeout(PAIRING_TIMEOUT, rx).await, Ok(Ok(true)))
+    };
     let decision = if accepted {
         PairingDecision::Accepted
     } else {

@@ -25,6 +25,7 @@ class Status(private val j: JSONObject) {
     val message: String get() = j.optString("message")
     val serverName: String get() = j.optString("server_name")
     val sas: String? get() = if (j.isNull("sas")) null else j.optString("sas").ifEmpty { null }
+    val sasNeedsAnswer: Boolean get() = j.optBoolean("sas_needs_answer", false)
     val peerFingerprint: String get() = j.optString("peer_fingerprint")
     val capture: String get() = j.optString("capture")
     val levelDb: Double get() = j.optDouble("level_db", -100.0)

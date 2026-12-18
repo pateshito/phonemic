@@ -134,3 +134,31 @@ phonemic/
     compartido (donde el sistema sí convierte) antes de fallar. Si da estéreo, se mezcla a mono.
 24. **Probado en el emulador de API 37** (USB y Wi-Fi, tono y micrófono). Falta probar en
     API 26 y en el Galaxy A50; la decisión 4 (respaldo con OpenSL ES) queda pendiente de eso.
+
+### Fase 5
+
+25. **`adb reverse` automático desde el PC**: un hilo consulta `adb devices -l` cada 2 s y
+    crea el túnel en cada celular autorizado (y lo rehace cada 15 s por si adb se reinició).
+    Busca `adb` en `$ADB`, el PATH y el SDK de Android. Funciona con varios celulares
+    conectados a la vez.
+26. **Descubrimiento con NsdManager en Android, `mdns-sd` en el PC.** El servicio del sistema
+    no necesita `MulticastLock` ni librerías. El PC anuncia solo IPv4 y excluye interfaces
+    virtuales (Docker, puentes, VPN de contenedores): si no, la app recibiría IPs
+    inalcanzables como 172.17.0.1. El TXT lleva la huella (`fp`), el nombre (`n`) y la
+    versión (`v`).
+27. **QR como enlace `phonemic://`, sin lector propio.** No hay API de Android para leer QR
+    sin dependencias (ZXing/CameraX o Play Services, que contradicen "sin servicios
+    externos"). La cámara del sistema o el Escáner de Xiaomi abren el enlace y la app lo
+    recibe con un intent-filter. Si una cámara no ofrece abrirlo, quedan mDNS y la IP.
+28. **Emparejamiento asimétrico cuando un lado ya confía**: si un lado ya conoce al otro (o lo
+    verificó por QR/mDNS con la huella) y el otro no, el primero acepta solo y únicamente
+    *muestra* el código; confirma el que no confiaba. Con QR, se confirma solo en el PC.
+29. **Retardo objetivo según el atraso máximo de los últimos 2 s**, no 4× el jitter de
+    RFC 3550. El Poco C85 entrega el micrófono en ráfagas de 20 ms (modo compartido): el
+    jitter medio era 10 ms y el objetivo subía a ~57 ms. Con el atraso máximo (10 ms) más
+    un frame de margen queda en ~22 ms. Los picos de red siguen subiéndolo al instante y
+    baja en ~10 s.
+30. **Mensajes de error accionables en la app**: "No se encontró PhoneMic en el PC por USB…",
+    "No se encontró el PC en IP… firewall…", huella distinta del QR, etc.
+31. **La pregunta de emparejamiento en la terminal pausa la línea de estado** (antes la
+    tapaba y parecía que el PC no respondía).

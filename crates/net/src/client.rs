@@ -261,12 +261,13 @@ async fn session(
         }
 
         let trusted = trust.is_trusted(&remote) || qr_verified;
-        let outcome = negotiate(&mut ch, trusted, || {
+        let outcome = negotiate(&mut ch, trusted, |needs_answer| {
             let (reply, rx) = oneshot::channel();
             let _ = events.send(ClientEvent::PairingRequest(PairingPrompt {
                 peer_name: server_name.clone(),
                 fingerprint: fingerprint.clone(),
                 sas,
+                needs_answer,
                 reply,
             }));
             rx

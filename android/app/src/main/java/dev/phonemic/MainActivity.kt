@@ -3,7 +3,11 @@ package dev.phonemic
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.text.Editable
+import android.text.TextWatcher
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -12,6 +16,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RadioGroup
 import android.widget.SeekBar
@@ -37,6 +42,12 @@ class MainActivity : Activity() {
     private lateinit var gain: SeekBar
     private lateinit var gainLabel: TextView
     private lateinit var pcm: CheckBox
+    private lateinit var foundLabel: TextView
+    private lateinit var foundList: LinearLayout
+    private lateinit var search: Button
+    private lateinit var discovery: Discovery
+    /** Para distinguir cuando el código cambia el campo de cuando lo edita el usuario. */
+    private var settingServer = false
 
     private var pairingDialog: AlertDialog? = null
     private var dialogSas: String? = null
@@ -59,6 +70,11 @@ class MainActivity : Activity() {
         gain = findViewById(R.id.gain)
         gainLabel = findViewById(R.id.gain_label)
         pcm = findViewById(R.id.pcm)
+        foundLabel = findViewById(R.id.found_label)
+        foundList = findViewById(R.id.found)
+        search = findViewById(R.id.search)
+        discovery = Discovery(this, ::showFound)
+        search.setOnClickListener { startDiscovery(askPermission = true) }
         val voice = findViewById<CheckBox>(R.id.voice_preset)
         val tone = findViewById<CheckBox>(R.id.test_tone)
 
@@ -66,8 +82,17 @@ class MainActivity : Activity() {
         mode.setOnCheckedChangeListener { _, id ->
             settings.mode = if (id == R.id.mode_usb) "usb" else "wifi"
             updateModeViews()
+            if (settings.mode == "wifi") startDiscovery(askPermission = false) else discovery.stop()
         }
-        server.setText(settings.server)
+        setServer(settings.server)
+        server.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                // IP escrita a mano: ya no sabemos qué huella esperar.
+                if (!settingServer) settings.expectedFingerprint = ""
+            }
+        })
         voice.isChecked = settings.noiseSuppression
         voice.setOnCheckedChangeListener { _, c -> settings.noiseSuppression = c }
         pcm.isChecked = settings.pcm
@@ -93,16 +118,83 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.fingerprint).text =
             getString(R.string.fingerprint, NativeBridge.fingerprint(filesDir.absolutePath))
         updateModeViews()
+        handleLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleLink(intent)
     }
 
     override fun onResume() {
         super.onResume()
         handler.post(poller)
+        if (settings.mode == "wifi") startDiscovery(askPermission = false)
     }
 
     override fun onPause() {
         handler.removeCallbacks(poller)
+        discovery.stop()
         super.onPause()
+    }
+
+    private fun setServer(text: String) {
+        settingServer = true
+        server.setText(text)
+        settingServer = false
+    }
+
+    /** Enlace `phonemic://ip:puerto?fp=…&n=…` del QR del PC. */
+    private fun handleLink(intent: Intent?) {
+        val uri: Uri = intent?.data ?: return
+        if (uri.scheme != "phonemic") return
+        intent.data = null // que no se vuelva a aplicar al rotar la pantalla
+        val host = uri.host
+        val fp = uri.getQueryParameter("fp")
+        if (host.isNullOrEmpty() || fp.isNullOrEmpty()) {
+            Toast.makeText(this, R.string.qr_invalid, Toast.LENGTH_LONG).show()
+            return
+        }
+        val port = if (uri.port > 0) uri.port else FoundPc.DEFAULT_PORT
+        val name = uri.getQueryParameter("n") ?: host
+        choosePc(FoundPc(name, host, port, fp))
+        Toast.makeText(this, getString(R.string.qr_configured, name), Toast.LENGTH_LONG).show()
+    }
+
+    private fun choosePc(pc: FoundPc) {
+        if (MicService.running) return
+        mode.check(R.id.mode_wifi)
+        settings.mode = "wifi"
+        setServer(pc.address)
+        settings.server = pc.address
+        settings.expectedFingerprint = pc.fingerprint
+        updateModeViews()
+    }
+
+    private fun startDiscovery(askPermission: Boolean) {
+        if (needsLocalNetwork() && !granted(LOCAL_NETWORK)) {
+            // Android 17+: buscar en la red local también pide el permiso.
+            if (askPermission) requestPermissions(arrayOf(LOCAL_NETWORK), REQ_SEARCH)
+            search.visibility = View.VISIBLE
+            foundLabel.text = ""
+            return
+        }
+        search.visibility = View.GONE
+        foundLabel.setText(R.string.searching)
+        discovery.start()
+    }
+
+    private fun showFound(pcs: List<FoundPc>) {
+        foundList.removeAllViews()
+        if (settings.mode != "wifi") return
+        foundLabel.setText(if (pcs.isEmpty()) R.string.searching else R.string.found_pcs)
+        for (pc in pcs) {
+            val b = Button(this, null, 0, android.R.style.Widget_Material_Button_Borderless_Colored)
+            b.isAllCaps = false
+            b.text = "${pc.name}  ·  ${pc.address}"
+            b.setOnClickListener { choosePc(pc) }
+            foundList.addView(b)
+        }
     }
 
     private fun showGain() {
@@ -113,6 +205,9 @@ class MainActivity : Activity() {
         val usb = settings.mode == "usb"
         usbHelp.visibility = if (usb) View.VISIBLE else View.GONE
         server.visibility = if (usb) View.GONE else View.VISIBLE
+        foundLabel.visibility = if (usb) View.GONE else View.VISIBLE
+        foundList.visibility = if (usb) View.GONE else View.VISIBLE
+        if (usb) search.visibility = View.GONE
         pcm.isEnabled = usb
     }
 
@@ -142,6 +237,10 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, perms, results)
+        if (code == REQ_SEARCH) {
+            if (granted(LOCAL_NETWORK)) startDiscovery(askPermission = false)
+            return
+        }
         if (code != REQ_PERMS) return
         // La notificación es opcional; el micrófono y la red local no.
         when {
@@ -190,7 +289,9 @@ class MainActivity : Activity() {
         }
         setLevel(st.levelDb)
 
-        val sas = st.sas
+        // El diálogo solo si hay que responder; si el celular ya verificó al PC
+        // por QR, el código aparece en el texto para compararlo en el PC.
+        val sas = if (st.sasNeedsAnswer) st.sas else null
         if (sas != null && sas != dialogSas) showPairing(st.serverName, sas)
         if (sas == null) dismissPairing()
     }
@@ -223,6 +324,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQ_PERMS = 1
+        private const val REQ_SEARCH = 2
         private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }
 }

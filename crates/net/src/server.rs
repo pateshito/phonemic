@@ -279,12 +279,13 @@ async fn handle_conn(
 
         // Emparejamiento
         let trusted = lock(&inner.trust).is_trusted(&remote);
-        let outcome = negotiate(&mut ch, trusted, || {
+        let outcome = negotiate(&mut ch, trusted, |needs_answer| {
             let (reply, rx) = oneshot::channel();
             let _ = inner.events.send(ServerEvent::PairingRequest(PairingPrompt {
                 peer_name: device_name.clone(),
                 fingerprint: fingerprint.clone(),
                 sas,
+                needs_answer,
                 reply,
             }));
             rx

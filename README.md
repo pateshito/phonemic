@@ -6,12 +6,13 @@ que aparece en Discord, Vesktop, OBS, navegadores, juegos y en el mezclador de K
 como cualquier otro micrófono. No usa módulos de PulseAudio ni servidores externos:
 todo pasa en tu red local o por el cable USB.
 
-> **Estado del proyecto: en desarrollo (Fase 4 de 6).**
-> Ya funciona de punta a punta: la **app de Android** captura el micrófono y lo
-> manda al PC por **USB** o por **Wi-Fi**, cifrado y emparejado con un código de
-> 6 dígitos, y el PC lo expone como el micrófono "PhoneMic". Por ahora el modo USB
-> necesita un comando `adb` y en Wi-Fi se escribe la IP del PC a mano; la Fase 5
-> lo automatiza (y agrega QR y descubrimiento). Ver [Hoja de ruta](#hoja-de-ruta).
+> **Estado del proyecto: en desarrollo (Fase 5 de 6).**
+> Funciona de punta a punta: la **app de Android** captura el micrófono y lo manda
+> al PC por **USB** (el túnel se crea solo al enchufar el cable) o por **Wi-Fi**
+> (el celular encuentra al PC solo, o escaneas un QR), cifrado y emparejado con un
+> código de 6 dígitos. El PC lo expone como el micrófono "PhoneMic". Probado con un
+> Poco C85 (Android 16). Falta la interfaz gráfica del PC y el empaquetado (Fase 6).
+> Ver [Hoja de ruta](#hoja-de-ruta).
 
 ---
 
@@ -166,11 +167,16 @@ adb install -r dist/phonemic-release.apk
 ./target/release/phonemic
 ```
 
-**2.** Con el cable conectado, redirige el puerto (una vez por cada conexión del cable):
+**2.** Conecta el cable. El receptor detecta el celular y crea el túnel solo
+(`adb reverse`); en la terminal aparece:
 
-```bash
-adb reverse tcp:47820 tcp:47820
 ```
+INFO  celular por USB: 25078PC3EG → túnel listo (toca Conectar en modo USB)
+```
+
+Si en vez de eso dice *"sin autorizar"*, desbloquea el celular y acepta
+*"¿Permitir depuración USB?"*. El túnel se rehace solo cada vez que desconectas y
+vuelves a conectar el cable. (Para desactivarlo: `--no-adb`.)
 
 **3.** En la app elige **USB** y toca **Conectar**. Acepta el permiso de micrófono.
 
@@ -187,16 +193,24 @@ El celular y el PC tienen que estar en la misma red, y el puerto **47820 TCP y
 UDP** abierto en el firewall del PC (ver
 [Solución de problemas](#el-celular-no-conecta-por-wi-fi-firewall)).
 
-**1.** Busca la IP del PC:
+Hay tres formas de decirle a la app dónde está el PC:
 
-```bash
-ip -4 addr show scope global | grep inet
-```
+- **Sola (mDNS):** al elegir **Wi-Fi**, la app busca y lista los PCs con PhoneMic
+  abierto en la red. Toca el tuyo. Para que funcione, el firewall del PC tiene que
+  dejar pasar mDNS (puerto **5353/udp**, ver
+  [Solución de problemas](#el-celular-no-conecta-por-wi-fi-firewall)).
+- **Con el QR:** al arrancar, el receptor muestra un código QR en la terminal.
+  Escanéalo con la cámara (o la app *Escáner* de Xiaomi) y abre el enlace: la app
+  queda configurada.
+- **A mano:** escribe la IP que el receptor muestra debajo del QR
+  (*"IP para escribir a mano"*).
 
-**2.** Arranca el receptor (`./target/release/phonemic`), elige **Wi-Fi** en la
-app, escribe la IP (por ejemplo `192.168.1.40`) y toca **Conectar**. En Android 17
-o superior la app pide además el permiso de **dispositivos cercanos**: sin él,
-Android no deja conectarse a ninguna IP de la red local.
+Elegir el PC de la lista o por QR tiene una ventaja: la app ya sabe la **huella**
+del PC, así que verifica que sea el correcto y la primera vez solo tienes que
+confirmar el código en el PC.
+
+Después toca **Conectar**. En Android 17 o superior la app pide el permiso de
+**dispositivos cercanos**: sin él, Android no deja buscar ni conectarse a la red local.
 
 ### Qué muestra la app
 
@@ -338,6 +352,9 @@ nodos de un cliente cuando este se desconecta.
   --latency-frames <N>      Cuántum pedido a PipeWire (480 = 10 ms)   [480]
   --headless                Sin interfaz (hasta la Fase 6 siempre es así)
   --quiet                   No imprimir el estado cada segundo
+  --no-adb                  No crear el túnel USB automáticamente
+  --no-mdns                 No anunciarse en la red (la app no lo encuentra sola)
+  --no-qr                   No mostrar el código QR al arrancar
 ```
 
 **Cliente de prueba** (`examples/send_pc_mic`):
@@ -448,16 +465,17 @@ grande en todo el grafo. Puedes ver el actual con `pw-top`.
 
 ### El celular no conecta por Wi-Fi (firewall)
 
-Abre el puerto **47820 TCP y UDP** en el PC receptor:
+La app dice *"No se encontró el PC en …"*. Abre el puerto **47820 TCP y UDP** en
+el PC receptor, y **5353/udp** para que la app lo encuentre sola (mDNS):
 
 ```bash
-sudo firewall-cmd --add-port=47820/tcp --add-port=47820/udp --permanent && sudo firewall-cmd --reload
+sudo firewall-cmd --add-port=47820/tcp --add-port=47820/udp --add-service=mdns --permanent && sudo firewall-cmd --reload
 ```
 
 Con ufw:
 
 ```bash
-sudo ufw allow 47820/tcp && sudo ufw allow 47820/udp
+sudo ufw allow 47820/tcp && sudo ufw allow 47820/udp && sudo ufw allow 5353/udp
 ```
 
 ### "no se pudo abrir el puerto 47820"
@@ -478,10 +496,24 @@ Desbloquea el celular: tiene que aparecer el aviso *"¿Permitir depuración USB?
 Si no aparece, desconecta el cable, toca *Revocar autorizaciones de depuración
 USB* en las Opciones de desarrollador y vuelve a conectarlo.
 
-### En modo USB se queda en "Conectando…"
+### En modo USB dice "No se encontró PhoneMic en el PC por USB"
 
-Falta `adb reverse tcp:47820 tcp:47820` (hay que repetirlo cada vez que se
-desconecta el cable o se reinicia adb), o el receptor no está corriendo en el PC.
+Revisa en la terminal del receptor que aparezca *"celular por USB: … túnel listo"*.
+Si no aparece: el cable puede ser solo de carga (prueba otro; al conectarlo, el PC
+debería ofrecer abrir los archivos del celular), el celular puede estar en modo
+"Solo carga" (cámbialo a *Transferencia de archivos*), o falta `adb`
+(`sudo pacman -S android-tools`; el receptor también usa el de `~/Android/Sdk`).
+
+### Tengo dos celulares conectados (uno compartiendo internet)
+
+No hay problema: el receptor crea el túnel en todos los autorizados. El que solo
+comparte internet puede quedar "sin autorizar" sin afectar nada.
+
+### La app no encuentra el PC en la lista
+
+El celular y el PC tienen que estar en la **misma red** (no sirve si el PC sale a
+internet por el anclaje de *otro* celular). Revisa el firewall (5353/udp) o usa el
+QR o la IP.
 
 ### "no se pudo abrir el micrófono con AAudio"
 
@@ -602,5 +634,5 @@ limpio.
 | 2 | Protocolo, códec (Opus, jitter buffer, PLC, deriva) y cifrado, con tests | ✅ Hecha |
 | 3 | Receptor de red en el PC + cliente de prueba que envía el micrófono del propio PC | ✅ Hecha |
 | 4 | App Android: captura AAudio, Opus, envío, Foreground Service | ✅ Hecha |
-| 5 | Modo USB (`adb reverse` automático) y modo Wi-Fi (mDNS, QR, emparejamiento) | ⏳ |
+| 5 | Modo USB (`adb reverse` automático) y modo Wi-Fi (mDNS, QR, emparejamiento) | ✅ Hecha |
 | 6 | Interfaz (Slint), bandeja de KDE, reconexión, supresión de ruido, PKGBUILD, systemd | ⏳ |

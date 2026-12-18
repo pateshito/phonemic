@@ -41,6 +41,9 @@ pub struct EngineConfig {
     pub gain_db: f32,
     /// `"voice_communication"`, `"voice_recognition"`, `"camcorder"`, `"generic"`, `"unprocessed"`.
     pub input_preset: String,
+    /// Huella del PC leída del QR o del anuncio mDNS. Si coincide, no hace falta
+    /// confirmar el código; si no, la conexión se rechaza.
+    pub expected_fingerprint: Option<String>,
 }
 
 impl Default for EngineConfig {
@@ -56,6 +59,7 @@ impl Default for EngineConfig {
             test_tone_hz: None,
             gain_db: 0.0,
             input_preset: "voice_communication".into(),
+            expected_fingerprint: None,
         }
     }
 }
@@ -130,6 +134,9 @@ pub struct Status {
     pub server_name: String,
     /// Código de 6 dígitos ("123 456") mientras se espera confirmación.
     pub sas: Option<String>,
+    /// `true` si el usuario tiene que responder "sí/no"; `false` si el celular ya
+    /// verificó al PC (QR) y el código solo se muestra para compararlo en el PC.
+    pub sas_needs_answer: bool,
     pub peer_fingerprint: String,
     pub capture: String,
     pub level_db: f32,
@@ -143,6 +150,8 @@ pub struct Status {
 struct Inner {
     status: Mutex<Status>,
     pairing: Mutex<Option<oneshot::Sender<bool>>>,
+    usb: bool,
+    server: String,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -177,7 +186,7 @@ impl Engine {
             identity,
             trust_path: Some(cfg.files_dir.join("trusted.json")),
             stream,
-            expected_fingerprint: None,
+            expected_fingerprint: cfg.expected_fingerprint.clone().filter(|f| !f.is_empty()),
         };
 
         let shared = SenderShared::new();
@@ -198,6 +207,8 @@ impl Engine {
                 ..Status::default()
             }),
             pairing: Mutex::new(None),
+            usb: stream.transport == Transport::TcpTunnel,
+            server: cfg.server_addr(),
         });
 
         let threads = vec![spawn_sender_thread(consumer, shared.clone(), running.clone())];
@@ -223,7 +234,7 @@ impl Engine {
                 Err(e) => {
                     warn!("el cliente terminó: {e}");
                     st.state = "error";
-                    st.message = e.to_string();
+                    st.message = friendly_error(&e.to_string(), inner2.usb, &inner2.server);
                 }
             }
         });
@@ -251,7 +262,10 @@ impl Engine {
     /// Respuesta del usuario al código de emparejamiento.
     pub fn reply_pairing(&self, accept: bool) -> bool {
         let tx = lock(&self.inner.pairing).take();
-        lock(&self.inner.status).sas = None;
+        let mut st = lock(&self.inner.status);
+        st.sas = None;
+        st.sas_needs_answer = false;
+        drop(st);
         match tx {
             Some(tx) => tx.send(accept).is_ok(),
             None => false,
@@ -302,13 +316,21 @@ async fn handle_events(mut rx: mpsc::UnboundedReceiver<ClientEvent>, inner: Arc<
             }
             ClientEvent::PairingRequest(p) => {
                 info!("emparejamiento con \"{}\": código {}", p.peer_name, format_sas(p.sas));
-                *lock(&inner.pairing) = Some(p.reply);
+                let needs_answer = p.needs_answer;
+                if needs_answer {
+                    *lock(&inner.pairing) = Some(p.reply);
+                }
                 let mut st = lock(&inner.status);
                 st.state = "pairing";
                 st.server_name = p.peer_name;
                 st.peer_fingerprint = p.fingerprint;
                 st.sas = Some(format_sas(p.sas));
-                st.message = "compara el código con el del PC".into();
+                st.sas_needs_answer = needs_answer;
+                st.message = if needs_answer {
+                    "compara el código con el del PC".into()
+                } else {
+                    format!("En el PC, confirma que aparece el código {}", format_sas(p.sas))
+                };
             }
             ClientEvent::Paired { server_name, fingerprint } => {
                 let mut st = lock(&inner.status);
@@ -341,16 +363,45 @@ async fn handle_events(mut rx: mpsc::UnboundedReceiver<ClientEvent>, inner: Arc<
                 match retry_in {
                     Some(d) => {
                         st.state = "connecting";
-                        st.message = format!("{reason}; reintento en {:.1} s", d.as_secs_f32());
+                        st.message = format!(
+                            "{}\nReintento en {:.0} s.",
+                            friendly_error(&reason, inner.usb, &inner.server),
+                            d.as_secs_f32().max(1.0)
+                        );
                     }
                     // Sin reintento: el cliente terminó (rechazo, versión, reemplazo).
                     None => {
                         st.state = "error";
-                        st.message = reason;
+                        st.message = friendly_error(&reason, inner.usb, &inner.server);
                     }
                 }
             }
         }
+    }
+}
+
+/// Traduce los errores de red a algo que el usuario pueda resolver.
+pub fn friendly_error(reason: &str, usb: bool, server: &str) -> String {
+    let r = reason.to_lowercase();
+    let unreachable = r.contains("refused")
+        || r.contains("se cerró")
+        || r.contains("tiempo de espera (conectar)")
+        || r.contains("no route")
+        || r.contains("unreachable");
+    if r.contains("huella") {
+        "El PC que respondió no es el del código QR (la huella no coincide). Vuelve a escanear el QR del PC.".into()
+    } else if r.contains("rechazado") || r.contains("pairingrejected") {
+        "Emparejamiento rechazado. Si fue un error, vuelve a conectar y confirma el código en los dos lados.".into()
+    } else if r.contains("replaced") {
+        "Otro celular (o este mismo por otra vía) se conectó al PC y tomó su lugar.".into()
+    } else if r.contains("versión") || r.contains("versionmismatch") {
+        "La app y PhoneMic del PC son de versiones incompatibles: actualiza el que sea más viejo.".into()
+    } else if unreachable && usb {
+        "No se encontró PhoneMic en el PC por USB. ¿Está abierto PhoneMic en el PC, el cable conectado y la depuración USB activa?".into()
+    } else if unreachable {
+        format!("No se encontró el PC en {server}. ¿Están en la misma red y el puerto 47820 (TCP y UDP) abierto en el firewall del PC?")
+    } else {
+        reason.to_string()
     }
 }
 

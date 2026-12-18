@@ -25,6 +25,10 @@ pub async fn handle_pairing(prompt: PairingPrompt, auto_accept: bool) {
     eprintln!("│  Código:  {code}");
     eprintln!("│  Huella:  {}", prompt.fingerprint);
     eprintln!("└──────────────────────────────────────────────┘");
+    if !prompt.needs_answer {
+        eprintln!("Este PC ya conoce a ese celular: confirma en el celular que ve el código {code}.");
+        return;
+    }
     let accepted = if auto_accept {
         eprintln!("Aceptado automáticamente (--accept-new).");
         true

@@ -107,6 +107,7 @@ fn engine_streams_to_server_after_pairing() {
         }
         let st = engine.status();
         assert_eq!(st.state, "pairing", "{st:?}");
+        assert!(st.sas_needs_answer);
         assert_eq!(st.sas.as_deref().map(str::len), Some(7));
         assert!(engine.reply_pairing(true));
 
@@ -168,6 +169,85 @@ fn rejected_pairing_ends_in_error() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(engine.status().state, "error");
+    engine.stop();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn friendly_errors() {
+    use crate::engine::friendly_error;
+    let usb = friendly_error("E/S: Connection refused (os error 111)", true, "127.0.0.1:47820");
+    assert!(usb.contains("por USB"), "{usb}");
+    let usb = friendly_error("la conexión se cerró", true, "127.0.0.1:47820");
+    assert!(usb.contains("por USB"), "{usb}");
+    let wifi = friendly_error("se agotó el tiempo de espera (conectar)", false, "192.168.1.24:47820");
+    assert!(wifi.contains("192.168.1.24:47820") && wifi.contains("firewall"), "{wifi}");
+    let fp = friendly_error("la huella del PC no coincide con la del código QR", false, "x");
+    assert!(fp.contains("QR"), "{fp}");
+    assert_eq!(friendly_error("algo raro", false, "x"), "algo raro");
+}
+
+/// Con la huella correcta (del QR o mDNS) no se pide el código; con una
+/// equivocada, la conexión se rechaza.
+#[test]
+fn expected_fingerprint_skips_or_blocks_pairing() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let identity = Identity::generate().unwrap();
+    let good_fp = identity.fingerprint();
+    let sink = Arc::new(CountingSink::default());
+    let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
+    let server = rt
+        .block_on(Server::bind(
+            ServerConfig {
+                bind: "127.0.0.1:0".parse().unwrap(),
+                server_name: "pc".into(),
+                identity,
+                trust_path: None,
+            },
+            sink.clone(),
+            ev_tx,
+        ))
+        .unwrap();
+    let port = server.local_addr().port();
+    rt.spawn(async move {
+        while let Some(ev) = ev_rx.recv().await {
+            if let ServerEvent::PairingRequest(p) = ev {
+                let _ = p.reply.send(true);
+            }
+        }
+    });
+    let (_sd_tx, sd_rx) = watch::channel(false);
+    rt.spawn(server.run(sd_rx));
+
+    let dir = std::env::temp_dir().join(format!("phonemic-android-test-{}-fp", std::process::id()));
+    let start = |fp: &str| {
+        Engine::start(
+            cfg(&format!(
+                r#"{{"mode":"wifi","server":"127.0.0.1:{port}","test_tone_hz":440,"files_dir":{:?},"expected_fingerprint":"{fp}"}}"#,
+                dir.to_str().unwrap()
+            )),
+            |_, _| unreachable!(),
+        )
+        .unwrap()
+    };
+
+    let engine = start("0000-0000-0000-0000");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while engine.status().state != "error" && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let st = engine.status();
+    assert_eq!(st.state, "error");
+    assert!(st.message.contains("QR"), "{st:?}");
+    engine.stop();
+
+    let engine = start(&good_fp);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while engine.status().state != "streaming" && Instant::now() < deadline {
+        assert!(!engine.status().sas_needs_answer, "con la huella correcta el celular no pregunta nada");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(engine.status().state, "streaming");
     engine.stop();
     let _ = std::fs::remove_dir_all(dir);
 }

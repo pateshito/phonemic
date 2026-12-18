@@ -15,6 +15,10 @@ class Settings(context: Context) {
     var server: String
         get() = prefs.getString("server", "")!!
         set(v) = prefs.edit().putString("server", v).apply()
+    /** Huella del PC elegido en la lista o por QR ("" si se escribió la IP a mano). */
+    var expectedFingerprint: String
+        get() = prefs.getString("expected_fp", "")!!
+        set(v) = prefs.edit().putString("expected_fp", v).apply()
     var gainDb: Float
         get() = prefs.getFloat("gain_db", 0f)
         set(v) = prefs.edit().putFloat("gain_db", v).apply()
@@ -43,6 +47,7 @@ class Settings(context: Context) {
             val raw = if (Build.VERSION.SDK_INT >= 29) "unprocessed" else "voice_recognition"
             put("input_preset", if (noiseSuppression) "voice_communication" else raw)
             if (testTone) put("test_tone_hz", 440.0)
+            if (!usb && expectedFingerprint.isNotEmpty()) put("expected_fingerprint", expectedFingerprint)
         }.toString()
     }
 

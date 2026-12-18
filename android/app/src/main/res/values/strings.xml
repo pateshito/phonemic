@@ -6,7 +6,7 @@
     <string name="connection">Conexión</string>
     <string name="mode_usb">USB</string>
     <string name="mode_wifi">Wi-Fi</string>
-    <string name="usb_help">Con el cable conectado y la depuración USB activa, en el PC corre:\nadb reverse tcp:47820 tcp:47820</string>
+    <string name="usb_help">Conecta el cable con la depuración USB activa y abre PhoneMic en el PC: el túnel USB se crea solo.</string>
     <string name="server_hint">IP del PC (ej.: 192.168.1.40)</string>
     <string name="gain">Ganancia: %1$+d dB</string>
     <string name="voice_preset">Reducción de ruido y eco del celular</string>
@@ -24,6 +24,11 @@
     <string name="pairing_message">¿El PC muestra este mismo código?\n\n%1$s</string>
     <string name="pairing_yes">Sí, coincide</string>
     <string name="pairing_no">No</string>
+    <string name="search">Buscar PCs en la red</string>
+    <string name="searching">Buscando PCs con PhoneMic en esta red… (si no aparece, escribe la IP o escanea el QR del PC)</string>
+    <string name="found_pcs">PCs encontrados (toca uno):</string>
+    <string name="qr_configured">Configurado para "%1$s" por Wi-Fi. Toca Conectar.</string>
+    <string name="qr_invalid">El código QR no es de PhoneMic</string>
     <string name="need_server">Escribe la IP del PC</string>
     <string name="need_local_network">En modo Wi-Fi, PhoneMic necesita el permiso de dispositivos cercanos (red local)</string>
     <string name="need_mic">PhoneMic necesita el permiso de micrófono</string>

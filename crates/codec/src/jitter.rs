@@ -20,6 +20,13 @@ pub const MAX_PAYLOAD: usize = 1500;
 /// Pérdidas consecutivas sin datos posteriores antes de volver a rellenar.
 const MAX_PLC_RUN: u32 = 6;
 
+/// Ventana (en paquetes, ~2 s) para medir cuánto se atrasan los paquetes.
+const TRANSIT_WINDOW: usize = 200;
+
+/// Margen sobre el atraso máximo observado: un frame (el que se está
+/// reproduciendo) más un poco por la planificación de hilos.
+const SAFETY_MS: f64 = FRAME_MS as f64 + 2.0;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct JitterConfig {
     pub min_delay_ms: u32,
@@ -119,6 +126,11 @@ pub struct JitterBuffer {
     last_arrival: Option<(u64, u32)>,
     jitter_us: f64,
     target_ms: f64,
+    /// Tránsito relativo (llegada − timestamp, en µs) de los últimos paquetes.
+    transit: Vec<f64>,
+    transit_pos: usize,
+    /// Timestamp acumulado en µs (sin la vuelta de u32).
+    ts_ext_us: f64,
     stats: JitterStats,
 }
 
@@ -140,6 +152,9 @@ impl JitterBuffer {
             last_arrival: None,
             jitter_us: 0.0,
             target_ms: f64::from(cfg.min_delay_ms),
+            transit: Vec::with_capacity(TRANSIT_WINDOW),
+            transit_pos: 0,
+            ts_ext_us: 0.0,
             stats: JitterStats::default(),
         }
     }
@@ -175,6 +190,8 @@ impl JitterBuffer {
                     self.highest = Some(seq);
                     self.playing = false;
                     self.last_arrival = None;
+                    self.transit.clear();
+                    self.transit_pos = 0;
                     self.stats.rebased += 1;
                     PushResult::Rebased
                 } else {
@@ -201,17 +218,42 @@ impl JitterBuffer {
         result
     }
 
-    /// Estimador de jitter de RFC 3550 §6.4.1 y adaptación del objetivo.
+    /// Estima el jitter y adapta el retardo objetivo.
+    ///
+    /// El jitter que se muestra es el de RFC 3550 §6.4.1. El objetivo, en cambio,
+    /// sale del **atraso máximo** observado en los últimos ~2 s: la diferencia
+    /// entre el paquete que llegó más tarde y el que llegó más temprano, respecto
+    /// de su timestamp. Así, un celular que entrega el micrófono en ráfagas
+    /// regulares de 20 ms (dos paquetes juntos) pide solo ~10 ms de colchón, en
+    /// lugar de los ~50 ms que daría multiplicar el jitter promedio.
     fn update_jitter(&mut self, timestamp: u32, arrival_us: u64) {
-        if let Some((last_arr, last_ts)) = self.last_arrival {
-            let arr_delta = arrival_us as f64 - last_arr as f64;
-            let ts_delta = f64::from(seq_diff(timestamp, last_ts)) * 1e6 / f64::from(SAMPLE_RATE);
-            let d = (arr_delta - ts_delta).abs();
-            self.jitter_us += (d - self.jitter_us) / 16.0;
+        match self.last_arrival {
+            Some((last_arr, last_ts)) => {
+                let arr_delta = arrival_us as f64 - last_arr as f64;
+                let ts_delta = f64::from(seq_diff(timestamp, last_ts)) * 1e6 / f64::from(SAMPLE_RATE);
+                let d = (arr_delta - ts_delta).abs();
+                self.jitter_us += (d - self.jitter_us) / 16.0;
+                // Acumulando diferencias, la vuelta del timestamp de u32 no importa.
+                self.ts_ext_us += ts_delta;
+            }
+            None => self.ts_ext_us = 0.0,
         }
         self.last_arrival = Some((arrival_us, timestamp));
 
-        let desired = (f64::from(FRAME_MS) + 4.0 * self.jitter_us / 1000.0).clamp(
+        let transit = arrival_us as f64 - self.ts_ext_us;
+        if self.transit.len() < TRANSIT_WINDOW {
+            self.transit.push(transit);
+        } else {
+            self.transit[self.transit_pos] = transit;
+        }
+        self.transit_pos = (self.transit_pos + 1) % TRANSIT_WINDOW;
+        let (lo, hi) = self
+            .transit
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(lo, hi), &t| (lo.min(t), hi.max(t)));
+        let spread_ms = (hi - lo) / 1000.0;
+
+        let desired = (spread_ms + SAFETY_MS).clamp(
             f64::from(self.cfg.min_delay_ms),
             f64::from(self.cfg.max_delay_ms),
         );
@@ -315,6 +357,8 @@ impl JitterBuffer {
             self.next = None;
             self.highest = None;
             self.last_arrival = None;
+            self.transit.clear();
+            self.transit_pos = 0;
             self.clear_slots();
             return Playout::Silence;
         }
@@ -369,6 +413,8 @@ impl JitterBuffer {
         self.playing = false;
         self.missing_run = 0;
         self.last_arrival = None;
+        self.transit.clear();
+        self.transit_pos = 0;
     }
 
     /// Vacía todo (reconexión). Conserva las estadísticas.
@@ -379,6 +425,8 @@ impl JitterBuffer {
         self.playing = false;
         self.missing_run = 0;
         self.last_arrival = None;
+        self.transit.clear();
+        self.transit_pos = 0;
         self.jitter_us = 0.0;
         self.target_ms = f64::from(self.cfg.min_delay_ms);
     }
@@ -576,8 +624,7 @@ mod tests {
             let mut o = [0u8; MAX_PAYLOAD];
             jb.pop(&mut o);
         }
-        assert!(jb.target_ms() > 40.0, "target {}", jb.target_ms());
-        assert!(jb.target_ms() <= 80.0);
+        assert!((jb.target_ms() - 28.0).abs() < 1.0, "target {}", jb.target_ms());
 
         // Jitter absurdo (200 ms): se limita a 80.
         let mut jb = JitterBuffer::new(JitterConfig::default());
@@ -586,6 +633,44 @@ mod tests {
             jb.push(s, ts(s), u64::from(s) * F + jitter, &pkt(s));
         }
         assert_eq!(jb.target_ms(), 80.0);
+    }
+
+    /// Micrófono que entrega ráfagas de 20 ms (dos frames juntos), como el Poco C85
+    /// en modo compartido: basta el mínimo de 20 ms, no 50.
+    #[test]
+    fn regular_bursts_need_little_buffer() {
+        let mut jb = JitterBuffer::new(JitterConfig::default());
+        let mut o = [0u8; MAX_PAYLOAD];
+        let mut playing_pops = 0;
+        for s in 0..1000u32 {
+            let burst_end = (u64::from(s) / 2 * 2 + 2) * F; // ambos llegan al cerrar la ráfaga
+            let jitter = u64::from(s) * 7919 % 1500; // ±1,5 ms de planificación
+            jb.push(s, ts(s), burst_end + jitter, &pkt(s));
+            if jb.pop(&mut o) != Playout::Silence {
+                playing_pops += 1;
+            }
+        }
+        assert!(jb.target_ms() <= 24.0, "target {}", jb.target_ms());
+        assert!(jb.jitter_us() > 4000.0, "el jitter RFC sí lo ve: {}", jb.jitter_us());
+        assert_eq!(jb.stats().underruns, 0);
+        assert!(playing_pops > 950);
+    }
+
+    #[test]
+    fn delay_spike_raises_target_then_decays() {
+        let mut jb = JitterBuffer::new(JitterConfig::default());
+        let mut o = [0u8; MAX_PAYLOAD];
+        for s in 0..300u32 {
+            let spike = if s == 150 { 45_000 } else { 0 };
+            jb.push(s, ts(s), u64::from(s) * F + spike, &pkt(s));
+            jb.pop(&mut o);
+        }
+        assert!(jb.target_ms() > 50.0, "el pico de 45 ms sube el objetivo: {}", jb.target_ms());
+        for s in 300..3300u32 {
+            jb.push(s, ts(s), u64::from(s) * F, &pkt(s));
+            jb.pop(&mut o);
+        }
+        assert!(jb.target_ms() < 25.0, "y baja cuando la red se calma: {}", jb.target_ms());
     }
 
     #[test]
@@ -612,7 +697,7 @@ mod tests {
             jb.push(s, ts(s), u64::from(s) * F + jitter, &pkt(s));
         }
         let target = jb.target_ms();
-        assert!(target > 40.0);
+        assert!(target > 25.0, "target {target}");
         let rebased_before = jb.stats().rebased;
         jb.flush();
         assert_eq!(jb.delay_ms(), 0);

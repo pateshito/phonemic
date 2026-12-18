@@ -21,7 +21,7 @@ use phonemic::meter::{StreamStats, db_to_gain, to_dbfs, vu_bar};
 use phonemic::receiver::{RING_CAPACITY, Receiver, spawn_playout};
 use phonemic::tone::ToneGenerator;
 use phonemic::virtual_mic::{self, SAMPLE_RATE, VirtualMicConfig};
-use phonemic::{paths, terminal};
+use phonemic::{adb, discovery, paths, terminal};
 use phonemic_crypto::Identity;
 use phonemic_net::{Server, ServerConfig, ServerEvent};
 use phonemic_protocol::{Codec, DEFAULT_PORT, Transport};
@@ -74,6 +74,18 @@ struct Args {
     /// No imprimir el estado cada segundo.
     #[arg(long)]
     quiet: bool,
+
+    /// No crear el túnel USB (`adb reverse`) automáticamente.
+    #[arg(long)]
+    no_adb: bool,
+
+    /// No anunciarse en la red por mDNS (la app no lo encontrará sola).
+    #[arg(long)]
+    no_mdns: bool,
+
+    /// No mostrar el código QR al arrancar.
+    #[arg(long)]
+    no_qr: bool,
 }
 
 fn main() -> Result<()> {
@@ -103,6 +115,7 @@ fn main() -> Result<()> {
     let mut threads = Vec::new();
     let mut net: Option<(tokio::runtime::Runtime, watch::Sender<bool>, tokio::task::JoinHandle<()>)> = None;
     let mut producer = Some(producer);
+    let mut advertiser: Option<discovery::Advertiser> = None;
 
     let result = virtual_mic::run(&config, consumer, stats.clone(), || {
         // Todo hilo se crea aquí, después de que PipeWire bloqueó las señales.
@@ -134,6 +147,22 @@ fn main() -> Result<()> {
         rt.spawn(handle_events(ev_rx, args.accept_new));
         net = Some((rt, sd_tx, handle));
 
+        let server_name = paths::hostname();
+        if !args.no_mdns {
+            match discovery::Advertiser::start(&server_name, args.port, &identity.fingerprint()) {
+                Ok(a) => advertiser = Some(a),
+                Err(e) => warn!("mDNS: {e:#} (la app no encontrará el PC sola; usa el QR o la IP)"),
+            }
+        }
+        if !args.no_qr {
+            discovery::print_qr(&server_name, args.port, &identity.fingerprint());
+        }
+        if !args.no_adb
+            && let Some(t) = adb::spawn_watcher(args.port, running.clone())
+        {
+            threads.push(t);
+        }
+
         if let Some(p) = producer.take() {
             threads.push(spawn_playout(receiver.clone(), p, stats.clone(), running.clone()));
         }
@@ -143,6 +172,7 @@ fn main() -> Result<()> {
         Ok(())
     });
 
+    drop(advertiser);
     if let Some((rt, sd_tx, handle)) = net {
         let _ = sd_tx.send(true);
         let _ = rt.block_on(async { tokio::time::timeout(Duration::from_secs(3), handle).await });
