@@ -106,7 +106,7 @@ impl RtState {
 }
 
 /// Construye el POD `EnumFormat`: F32LE, 48 kHz, mono (MONO).
-fn format_pod_bytes() -> Result<Vec<u8>> {
+pub fn format_pod_bytes() -> Result<Vec<u8>> {
     let mut info = spa::param::audio::AudioInfoRaw::new();
     info.set_format(spa::param::audio::AudioFormat::F32LE);
     info.set_rate(SAMPLE_RATE);
@@ -139,7 +139,7 @@ pub fn run(
     config: &VirtualMicConfig,
     consumer: rtrb::Consumer<f32>,
     stats: Arc<StreamStats>,
-    on_ready: impl FnOnce(),
+    on_ready: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     pw::init();
 
@@ -226,6 +226,7 @@ pub fn run(
             } else {
                 max_frames
             };
+            rt.stats.record_quantum(frames);
             let written = rt.render(slice, frames);
             let chunk = data.chunk_mut();
             *chunk.offset_mut() = 0;
@@ -255,15 +256,17 @@ pub fn run(
         config.description, config.media_class, SAMPLE_RATE, latency
     );
 
-    on_ready();
-    mainloop.run();
+    let ready = on_ready();
+    if ready.is_ok() {
+        mainloop.run();
+    }
 
     // Desconexión explícita: el nodo desaparece antes de liberar el resto.
     if let Err(e) = stream.disconnect() {
         warn!("error al desconectar el stream: {e}");
     }
     info!("micrófono virtual eliminado");
-    Ok(())
+    ready
 }
 
 #[cfg(test)]

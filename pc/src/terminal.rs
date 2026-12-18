@@ -1,0 +1,41 @@
+//! Interacción por terminal para el modo sin interfaz (`--headless`).
+
+use std::io::{BufRead, IsTerminal, Write};
+
+use phonemic_crypto::format_sas;
+use phonemic_net::PairingPrompt;
+
+/// Muestra el código de emparejamiento y pregunta al usuario.
+///
+/// Con `auto_accept` acepta solo (inseguro; solo para pruebas). Sin terminal
+/// interactiva (p. ej. como servicio de systemd) rechaza.
+pub async fn handle_pairing(prompt: PairingPrompt, auto_accept: bool) {
+    let code = format_sas(prompt.sas);
+    eprintln!();
+    eprintln!("┌──────────────────────────────────────────────┐");
+    eprintln!("│  Emparejar con \"{}\"", prompt.peer_name);
+    eprintln!("│  Código:  {code}");
+    eprintln!("│  Huella:  {}", prompt.fingerprint);
+    eprintln!("└──────────────────────────────────────────────┘");
+    let accepted = if auto_accept {
+        eprintln!("Aceptado automáticamente (--accept-new).");
+        true
+    } else if !std::io::stdin().is_terminal() {
+        eprintln!("Sin terminal interactiva: rechazado. Usa --accept-new o empareja desde la interfaz.");
+        false
+    } else {
+        tokio::task::spawn_blocking(move || {
+            eprint!("¿El otro dispositivo muestra el mismo código {code}? [s/N]: ");
+            let _ = std::io::stderr().flush();
+            let mut line = String::new();
+            let _ = std::io::stdin().lock().read_line(&mut line);
+            matches!(line.trim().to_lowercase().as_str(), "s" | "si" | "sí" | "y" | "yes")
+        })
+        .await
+        .unwrap_or(false)
+    };
+    if !accepted {
+        eprintln!("Emparejamiento rechazado.");
+    }
+    let _ = prompt.reply.send(accepted);
+}

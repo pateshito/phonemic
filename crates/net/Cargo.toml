@@ -1,0 +1,19 @@
+[package]
+name = "phonemic-net"
+description = "Red de PhoneMic: servidor (PC) y cliente (celular) sobre TCP/UDP con tokio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+phonemic-protocol.workspace = true
+phonemic-codec.workspace = true
+phonemic-crypto.workspace = true
+tokio.workspace = true
+rtrb.workspace = true
+thiserror.workspace = true
+log.workspace = true
+
+[lints]
+workspace = true

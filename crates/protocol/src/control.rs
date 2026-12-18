@@ -9,9 +9,12 @@
 //!   ── Noise XX: 3 mensajes (FrameKind::Handshake) ──▶◀──
 //!   Hello { versión, nombre }               ─▶
 //!                                           ◀─ HelloAck { session_id, udp_port, … }
-//!   (ambos muestran el código de 6 dígitos si el otro no es de confianza)
-//!   Pairing(Accepted | Trusted | Rejected)  ─▶
-//!                                           ◀─ Pairing(Accepted | Trusted | Rejected)
+//!   Pairing(Trusted | NeedsConfirmation)    ─▶
+//!                                           ◀─ Pairing(Trusted | NeedsConfirmation)
+//!   Si alguno mandó NeedsConfirmation, AMBOS muestran el código de 6 dígitos
+//!   y mandan la decisión del usuario:
+//!   Pairing(Accepted | Rejected)            ─▶
+//!                                           ◀─ Pairing(Accepted | Rejected)
 //!   Configure(StreamConfig)                 ─▶
 //!   Start                                   ─▶   …audio por UDP o por TCP…
 //!   Ping                                    ─▶ ◀─ Pong          (cada 1 s)
@@ -96,11 +99,13 @@ impl StreamConfig {
     }
 }
 
-/// Decisión de emparejamiento de cada lado.
+/// Estado o decisión de emparejamiento de cada lado.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PairingDecision {
     /// El otro dispositivo ya estaba en mi lista de confianza.
     Trusted,
+    /// No lo conozco: hay que comparar el código de 6 dígitos en ambas pantallas.
+    NeedsConfirmation,
     /// El usuario confirmó que el código de 6 dígitos coincide.
     Accepted,
     /// El usuario rechazó o el código no coincidía.
@@ -114,6 +119,10 @@ pub enum ByeReason {
     PairingRejected,
     VersionMismatch,
     ShuttingDown,
+    /// Una conexión nueva del mismo celular reemplazó a esta (p. ej. de Wi-Fi a USB).
+    Replaced,
+    /// No llegó nada en varios segundos.
+    Timeout,
     Error,
 }
 

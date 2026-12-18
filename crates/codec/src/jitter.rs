@@ -321,9 +321,18 @@ impl JitterBuffer {
         Playout::Lost
     }
 
-    /// Muestras encoladas (para el control de deriva).
+    /// Muestras encoladas (frames entre el próximo y el más nuevo).
     pub fn buffered_samples(&self) -> usize {
         self.span() * FRAME_SAMPLES
+    }
+
+    /// Nivel para el control de deriva. Llamar *antes* de `pop`.
+    ///
+    /// Justo antes de sacar un frame, el nivel oscila entre el objetivo y un frame
+    /// menos, según si el paquete de este ciclo ya llegó. Sumar medio frame da el
+    /// nivel promedio real, así el controlador no ve un error sistemático.
+    pub fn level_samples(&self) -> f64 {
+        (self.span() * FRAME_SAMPLES) as f64 + FRAME_SAMPLES as f64 / 2.0
     }
 
     /// Retardo objetivo actual en muestras.
@@ -349,6 +358,17 @@ impl JitterBuffer {
 
     pub fn stats(&self) -> JitterStats {
         self.stats
+    }
+
+    /// Descarta los paquetes encolados pero conserva lo aprendido sobre la red
+    /// (jitter y retardo objetivo). Se usa mientras nadie escucha el micrófono.
+    pub fn flush(&mut self) {
+        self.clear_slots();
+        self.next = None;
+        self.highest = None;
+        self.playing = false;
+        self.missing_run = 0;
+        self.last_arrival = None;
     }
 
     /// Vacía todo (reconexión). Conserva las estadísticas.
@@ -582,6 +602,25 @@ mod tests {
         assert!(matches!(jb.pop(&mut out), Playout::Packet(_)));
         assert!(jb.delay_ms() <= 90, "delay {}", jb.delay_ms());
         assert!(jb.stats().dropped > 0);
+    }
+
+    #[test]
+    fn flush_keeps_learned_target() {
+        let mut jb = JitterBuffer::new(JitterConfig::default());
+        for s in 0..200u32 {
+            let jitter = if s % 2 == 0 { 0 } else { 16_000 };
+            jb.push(s, ts(s), u64::from(s) * F + jitter, &pkt(s));
+        }
+        let target = jb.target_ms();
+        assert!(target > 40.0);
+        let rebased_before = jb.stats().rebased;
+        jb.flush();
+        assert_eq!(jb.delay_ms(), 0);
+        assert!(!jb.is_playing());
+        assert_eq!(jb.target_ms(), target);
+        // Vuelve a arrancar con cualquier secuencia.
+        jb.push(9000, ts(9000), 0, &pkt(9000));
+        assert_eq!(jb.stats().rebased, rebased_before, "tras flush no cuenta como salto");
     }
 
     #[test]

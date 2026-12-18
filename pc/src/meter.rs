@@ -14,6 +14,8 @@ pub struct StreamStats {
     underrun_samples: AtomicU64,
     /// Muestras entregadas a PipeWire en total.
     delivered_samples: AtomicU64,
+    /// Último cuántum (frames por ciclo) que pidió el grafo.
+    quantum: AtomicU32,
 }
 
 impl StreamStats {
@@ -39,6 +41,19 @@ impl StreamStats {
             self.underrun_samples
                 .fetch_add(underrun as u64, Ordering::Relaxed);
         }
+    }
+
+    /// Registra el cuántum pedido por el grafo. Seguro para tiempo real.
+    #[inline]
+    pub fn record_quantum(&self, frames: usize) {
+        if frames > 0 {
+            self.quantum.store(frames as u32, Ordering::Relaxed);
+        }
+    }
+
+    /// Último cuántum conocido (0 si todavía no corrió el grafo).
+    pub fn quantum(&self) -> usize {
+        self.quantum.load(Ordering::Relaxed) as usize
     }
 
     /// Lee y reinicia el pico (para un VU que decae entre lecturas).

@@ -12,8 +12,9 @@ phonemic/
 │   │   └── src/{lib.rs, audio.rs, frame.rs, control.rs, uri.rs}
 │   ├── codec/                    # Fase 2 ✔: Opus, PCM, jitter buffer adaptativo, PLC, drift (rubato)
 │   │   └── src/{lib.rs, opus.rs, pcm.rs, jitter.rs, decoder.rs, drift.rs}
-│   ├── net/                      # Fase 3/5: UDP/TCP (tokio), mDNS (mdns-sd), reconexión
-│   │   └── src/{lib.rs, udp.rs, control.rs, discovery.rs, reconnect.rs}
+│   ├── net/                      # Fase 3 ✔: TCP/UDP (tokio), emparejamiento, reconexión; mDNS en la Fase 5
+│   │   ├── src/{lib.rs, channel.rs, pairing.rs, server.rs, client.rs}
+│   │   └── tests/loopback.rs
 │   └── crypto/                   # Fase 2 ✔: Noise XX (snow) + código de verificación de 6 dígitos
 │       └── src/{lib.rs, identity.rs, handshake.rs, transport.rs, trust.rs}
 ├── pc/                           # binario `phonemic`
@@ -23,13 +24,16 @@ phonemic/
 │   │   ├── virtual_mic.rs        # nodo PipeWire Audio/Source       [Fase 1 ✔]
 │   │   ├── meter.rs              # VU + contadores atómicos         [Fase 1 ✔]
 │   │   ├── tone.rs               # tono de prueba                   [Fase 1 ✔]
-│   │   ├── receiver.rs           # red → Opus → jitter → drift → ring    (Fase 3)
+│   │   ├── lib.rs                # biblioteca compartida con el cliente de prueba [Fase 3 ✔]
+│   │   ├── receiver.rs           # red → jitter → Opus → drift → ring    [Fase 3 ✔]
+│   │   ├── capture.rs            # captura PipeWire (cliente de prueba)   [Fase 3 ✔]
+│   │   ├── terminal.rs, paths.rs # preguntas por terminal, ~/.config     [Fase 3 ✔]
 │   │   ├── adb.rs                # detección + adb reverse               (Fase 5)
 │   │   ├── qr.rs                 # QR con IP:puerto + huella             (Fase 5)
 │   │   ├── denoise.rs            # nnnoiseless                           (Fase 6)
 │   │   ├── ui.rs / tray.rs       # Slint + ksni                          (Fase 6)
 │   │   └── config.rs             # ~/.config/phonemic (dispositivos de confianza)
-│   ├── examples/send_pc_mic.rs   # Fase 3: cliente de prueba (mic del PC por UDP)
+│   ├── examples/send_pc_mic.rs   # Fase 3 ✔: cliente de prueba (mic del PC o tono, UDP o TCP)
 │   └── packaging/
 │       ├── PKGBUILD
 │       ├── phonemic.desktop
@@ -86,3 +90,20 @@ phonemic/
     real crece junto con el objetivo. Después de 60 ms sin datos vuelve a rellenar desde cero.
 11. **Códec fijo por sesión**: el jitter buffer guarda solo el payload. Cambiar entre Opus y
     PCM implica crear un decodificador nuevo y reiniciar el buffer.
+12. **Emparejamiento simétrico**: cada lado manda `Trusted` o `NeedsConfirmation`. Si
+    alguno no confía, *ambos* muestran el código y confirman. Así siempre se puede
+    comparar, aunque uno de los dos ya conociera al otro.
+13. **session_id derivado del hash del handshake**: ambos lados lo calculan, no hace falta
+    generarlo al azar. El PC solo acepta datagramas de la sesión activa.
+14. **Una sola sesión activa, la nueva gana**: una conexión que completa el emparejamiento
+    reemplaza a la anterior (`Bye(Replaced)`). Es lo que permite cambiar de Wi-Fi a USB.
+    Un cliente reemplazado no reintenta, para que dos instancias no se peleen.
+15. **Si nadie escucha, se vacía el jitter buffer** (`flush`, que conserva el jitter
+    aprendido). Sin esto, al abrir Discord había medio segundo de audio viejo.
+16. **Nivel medido antes de `pop`, más medio frame**: medido después del `pop`, el controlador
+    veía un error sistemático de −10 ms. Con un cuántum de PipeWire grande (1024, consumo
+    en ráfagas) queda un sesgo pequeño que la parte integral corrige en ~20 s; mientras
+    tanto, la corrección es de ~700 ppm (0,07 %, inaudible).
+17. **Pendiente medir la latencia de extremo a extremo** con el celular real (Fase 4/5).
+    Estimación por LAN: captura 10 ms + red 2–5 ms + jitter 20 ms + ring (cuántum + 5 ms)
+    + cuántum de PipeWire ≈ 55–65 ms con cuántum de 480.

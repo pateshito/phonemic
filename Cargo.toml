@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["pc", "crates/protocol", "crates/codec", "crates/crypto"]
+members = ["pc", "crates/protocol", "crates/codec", "crates/crypto", "crates/net"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ rust-version = "1.85"
 phonemic-protocol = { path = "crates/protocol" }
 phonemic-codec = { path = "crates/codec" }
 phonemic-crypto = { path = "crates/crypto" }
+phonemic-net = { path = "crates/net" }
 serde = { version = "1", features = ["derive"] }
 postcard = { version = "1", features = ["use-std"] }
 serde_json = "1"
@@ -23,6 +24,7 @@ blake2 = "0.11"
 anyhow = "1"
 log = "0.4"
 rtrb = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

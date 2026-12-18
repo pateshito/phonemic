@@ -248,6 +248,7 @@ mod tests {
             out_debt += f64::from(SAMPLE_RATE) / 1000.0;
             while out_debt > 0.0 {
                 let before = jb.stats().underruns;
+                let level = jb.level_samples();
                 let p = jb.pop(&mut buf);
                 if now_ms > warmup_ms && jb.stats().underruns > before {
                     underruns_after_warmup += 1;
@@ -255,7 +256,7 @@ mod tests {
                 let ratio = if matches!(p, Playout::Silence) {
                     1.0
                 } else {
-                    ctl.update(jb.buffered_samples() as f64, jb.target_samples())
+                    ctl.update(level, jb.target_samples())
                 };
                 out_debt -= FRAME_SAMPLES as f64 * ratio;
             }
