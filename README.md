@@ -6,11 +6,12 @@ que aparece en Discord, Vesktop, OBS, navegadores, juegos y en el mezclador de K
 como cualquier otro micrófono. No usa módulos de PulseAudio ni servidores externos:
 todo pasa en tu red local o por el cable USB.
 
-> **Estado del proyecto: en desarrollo (Fase 3 de 6).**
-> El receptor del PC ya funciona completo: escucha por la red, empareja con un
-> código de 6 dígitos y expone el audio como el micrófono "PhoneMic". Mientras
-> llega la app de Android (Fase 4), un **cliente de prueba** hace de celular
-> desde el propio PC. Ver [Hoja de ruta](#hoja-de-ruta).
+> **Estado del proyecto: en desarrollo (Fase 4 de 6).**
+> Ya funciona de punta a punta: la **app de Android** captura el micrófono y lo
+> manda al PC por **USB** o por **Wi-Fi**, cifrado y emparejado con un código de
+> 6 dígitos, y el PC lo expone como el micrófono "PhoneMic". Por ahora el modo USB
+> necesita un comando `adb` y en Wi-Fi se escribe la IP del PC a mano; la Fase 5
+> lo automatiza (y agrega QR y descubrimiento). Ver [Hoja de ruta](#hoja-de-ruta).
 
 ---
 
@@ -18,13 +19,14 @@ todo pasa en tu red local o por el cable USB.
 
 1. [Requisitos](#requisitos)
 2. [Instalación desde el código](#instalación-desde-el-código)
-3. [Probarlo ahora (sin celular)](#probarlo-ahora-sin-celular)
-4. [Opciones de la línea de comandos](#opciones-de-la-línea-de-comandos)
-5. [Comprobaciones útiles](#comprobaciones-útiles)
-6. [Solución de problemas](#solución-de-problemas)
-7. [Cómo funciona](#cómo-funciona)
-8. [Desarrollo](#desarrollo)
-9. [Hoja de ruta](#hoja-de-ruta)
+3. [Usarlo con el celular](#usarlo-con-el-celular)
+4. [Probarlo sin celular](#probarlo-sin-celular)
+5. [Opciones de la línea de comandos](#opciones-de-la-línea-de-comandos)
+6. [Comprobaciones útiles](#comprobaciones-útiles)
+7. [Solución de problemas](#solución-de-problemas)
+8. [Cómo funciona](#cómo-funciona)
+9. [Desarrollo](#desarrollo)
+10. [Hoja de ruta](#hoja-de-ruta)
 
 ---
 
@@ -39,14 +41,26 @@ todo pasa en tu red local o por el cable USB.
 | **clang** | cualquiera reciente | Genera los bindings de PipeWire (`bindgen` usa libclang) |
 | **cmake** | 3.x | Compila libopus estática (no hace falta `libopus` del sistema) |
 | **pkgconf** | — | Encuentra las cabeceras de PipeWire |
-| **android-tools** (`adb`) | — | Solo para el modo USB (Fase 5) |
+| **android-tools** (`adb`) | — | Modo USB e instalar la app |
 
 Probado en **CachyOS** (Arch) con **KDE Plasma 6 sobre Wayland**. Debería
 funcionar en cualquier distro con PipeWire ≥ 0.3.49.
 
-### Celular (a partir de la Fase 4)
+### Celular
 
-Android 8.0 (API 26) o superior. Probado con Samsung Galaxy A50 (Android 11).
+Android 8.0 (API 26) o superior, arm64, armv7 o x86_64. Probado en el emulador de
+Android 17 (API 37); falta probar el Samsung Galaxy A50 (Android 11).
+
+### Para compilar la app de Android
+
+| Qué | Versión probada | Cómo |
+|---|---|---|
+| **rustup** con targets de Android | Rust 1.100 | ver abajo |
+| **Android SDK** (platform 37, build-tools) | 36.0.0 | Android Studio, o el paquete `android-sdk` |
+| **Android NDK** | r30 | Android Studio → SDK Manager → SDK Tools → *NDK (Side by side)* |
+| **JDK** | 17 o superior (probado con 21) | `sudo pacman -S jdk21-openjdk` |
+
+Gradle no hace falta instalarlo: el proyecto trae su *wrapper* (`android/gradlew`).
 
 ---
 
@@ -96,13 +110,118 @@ cargo install --path pc
 Queda en `~/.cargo/bin/phonemic`. El paquete para `makepkg -si` (PKGBUILD) llega
 en la Fase 6.
 
+**5. Compila la app de Android** (solo la primera vez y cuando cambie el código):
+
+```bash
+sudo pacman -S --needed rustup android-tools jdk21-openjdk
+```
+
+Si tenías el paquete `rust`, pacman ofrece reemplazarlo por `rustup`: acepta.
+Después:
+
+```bash
+rustup default stable
+```
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+```
+
+```bash
+./build-android.sh
+```
+
+El script busca el SDK en `~/Android/Sdk` (o en `$ANDROID_HOME`) y el NDK más
+nuevo dentro de él. Compila el motor en Rust para las 3 arquitecturas, crea la
+**clave de firma** la primera vez (`android/phonemic-release.jks`, **guárdala**:
+sin ella no se puede actualizar la app sin desinstalarla) y deja el APK firmado en
+`dist/phonemic-release.apk` (~4 MB). Otras opciones: `--debug`,
+`--abi arm64-v8a` (solo 64 bits, más rápido) e `--install` (lo instala con adb).
+
 ---
 
-## Probarlo ahora (sin celular)
+## Usarlo con el celular
 
-Hasta que exista la app de Android, `send_pc_mic` (el cliente de prueba) hace de
-celular: captura un micrófono del PC, o genera un tono, y lo manda al receptor
-igual que lo hará el teléfono, con cifrado y emparejamiento incluidos.
+### Instalar la app
+
+1. En el celular, activa las **Opciones de desarrollador**: *Ajustes → Acerca del
+   teléfono → Información de software* → toca 7 veces **Número de compilación**.
+2. En *Ajustes → Opciones de desarrollador*, activa **Depuración USB**.
+3. Conecta el cable. En el celular aparece *"¿Permitir depuración USB?"*: marca
+   *Permitir siempre desde este equipo* y acepta.
+4. Instala:
+
+```bash
+adb install -r dist/phonemic-release.apk
+```
+
+(También puedes copiar el APK al celular y abrirlo; Android pedirá permitir
+"instalar apps desconocidas".)
+
+### Por USB (menor latencia)
+
+**1.** Arranca el receptor en el PC:
+
+```bash
+./target/release/phonemic
+```
+
+**2.** Con el cable conectado, redirige el puerto (una vez por cada conexión del cable):
+
+```bash
+adb reverse tcp:47820 tcp:47820
+```
+
+**3.** En la app elige **USB** y toca **Conectar**. Acepta el permiso de micrófono.
+
+**4.** La primera vez, el celular y la terminal del PC muestran el mismo código de
+6 dígitos. Si coincide, toca *Sí, coincide* en el celular y responde `s` en el PC.
+Las siguientes veces conecta sin preguntar.
+
+**5.** Elige **PhoneMic** como micrófono en tu app (ver
+[Elegir "PhoneMic" en tus apps](#elegir-phonemic-en-tus-apps)).
+
+### Por Wi-Fi
+
+El celular y el PC tienen que estar en la misma red, y el puerto **47820 TCP y
+UDP** abierto en el firewall del PC (ver
+[Solución de problemas](#el-celular-no-conecta-por-wi-fi-firewall)).
+
+**1.** Busca la IP del PC:
+
+```bash
+ip -4 addr show scope global | grep inet
+```
+
+**2.** Arranca el receptor (`./target/release/phonemic`), elige **Wi-Fi** en la
+app, escribe la IP (por ejemplo `192.168.1.40`) y toca **Conectar**. En Android 17
+o superior la app pide además el permiso de **dispositivos cercanos**: sin él,
+Android no deja conectarse a ninguna IP de la red local.
+
+### Qué muestra la app
+
+- **Nivel**: el VU del micrófono del celular.
+- **PC: buffer / jitter / perdidos**: lo que informa el PC cada segundo. Con Wi-Fi
+  normal verás un buffer de 20–40 ms y casi 0 % de pérdidas.
+- **RTT**: ida y vuelta de red.
+- **Ganancia**: se aplica en vivo, de −20 a +20 dB.
+- **Reducción de ruido y eco del celular**: usa el procesamiento de voz del propio
+  teléfono (preset `VOICE_COMMUNICATION`). Desactívalo para audio sin procesar
+  (música, instrumentos).
+- **Sin compresión (PCM)**: solo en USB; más ancho de banda, cero artefactos de Opus.
+- **Tono de prueba**: manda un "La" de 440 Hz en vez del micrófono, para probar la
+  conexión sin hablar.
+
+La transmisión sigue con la pantalla apagada: corre como **servicio en primer
+plano** con su notificación, desde la cual también se puede detener.
+
+---
+
+## Probarlo sin celular
+
+`send_pc_mic` (el cliente de prueba) hace de celular: captura un micrófono del PC,
+o genera un tono, y lo manda al receptor igual que el teléfono, con cifrado y
+emparejamiento incluidos.
 
 ### A. Receptor + cliente de prueba (recomendado)
 
@@ -327,7 +446,7 @@ sudo pacman -S cmake
 Aumenta el cuántum: `--latency-frames 1024`. Algunas apps fuerzan un cuántum
 grande en todo el grafo. Puedes ver el actual con `pw-top`.
 
-### El cliente no conecta desde otro equipo (firewall)
+### El celular no conecta por Wi-Fi (firewall)
 
 Abre el puerto **47820 TCP y UDP** en el PC receptor:
 
@@ -350,10 +469,36 @@ Ya hay otro `phonemic` corriendo (`pkill phonemic`), o usa `--port`.
 Sin terminal interactiva (por ejemplo, corriendo como servicio) no hay a quién
 preguntar y se rechaza. Empareja una vez desde una terminal; después conecta solo.
 
-### Próximas fases (se completarán en el README final)
+Comprueba también que el celular no esté en una red de invitados (aísla a los
+clientes entre sí) y que la IP sea la del PC en esa misma red.
 
-- **Depuración USB** (modo USB): activar *Opciones de desarrollador* en el celular.
-- **Ahorro de batería de Samsung**: poner PhoneMic en "Sin restricciones".
+### `adb devices` muestra "unauthorized"
+
+Desbloquea el celular: tiene que aparecer el aviso *"¿Permitir depuración USB?"*.
+Si no aparece, desconecta el cable, toca *Revocar autorizaciones de depuración
+USB* en las Opciones de desarrollador y vuelve a conectarlo.
+
+### En modo USB se queda en "Conectando…"
+
+Falta `adb reverse tcp:47820 tcp:47820` (hay que repetirlo cada vez que se
+desconecta el cable o se reinicia adb), o el receptor no está corriendo en el PC.
+
+### "no se pudo abrir el micrófono con AAudio"
+
+Otra app tiene el micrófono tomado (por ejemplo, una llamada) o falta el permiso.
+Revisa *Ajustes → Apps → PhoneMic → Permisos → Micrófono*. Si el micrófono falla
+durante la transmisión (una llamada entrante), la app lo reabre sola al terminar.
+
+### Se corta con la pantalla apagada (Samsung y otros)
+
+Algunos fabricantes cierran apps en segundo plano aunque tengan servicio en primer
+plano. En Samsung: *Ajustes → Apps → PhoneMic → Batería → **Sin restricciones***.
+
+### Ver los registros de la app
+
+```bash
+adb logcat -s PhoneMic
+```
 
 ---
 
@@ -412,6 +557,10 @@ phonemic/
 ├── pc/                 receptor `phonemic` (PipeWire) como biblioteca + binario
 │   ├── examples/       send_pc_mic: cliente de prueba que hace de celular
 │   └── tests/          prueba de integración celular → PC en memoria
+├── android/
+│   ├── rust/           motor nativo: AAudio, puente JNI y lógica (tests en el PC)
+│   └── app/            app Kotlin mínima: pantalla, servicio en primer plano, permisos
+├── build-android.sh    compila el motor para cada ABI y el APK firmado
 └── docs/PLAN.md        árbol objetivo, fases y decisiones técnicas
 ```
 
@@ -431,9 +580,17 @@ Para ver los resultados de la simulación de deriva de 30 minutos:
 cargo test -p phonemic-codec thirty -- --nocapture
 ```
 
+Para revisar también el código que solo compila para Android (AAudio y JNI):
+
+```bash
+./build-android.sh --debug --abi arm64-v8a
+```
+
 Reglas del proyecto: nada de `unsafe` fuera de los bindings FFI/JNI
-(`unsafe_code = "forbid"` en el workspace), ninguna asignación de memoria ni
-bloqueo en el hilo de audio, y `clippy -D warnings` limpio.
+(`unsafe_code = "forbid"` en el workspace; en `android/rust` es `deny` y solo
+`aaudio.rs` y las funciones JNI lo permiten, cada bloque documentado), ninguna
+asignación de memoria ni bloqueo en los hilos de audio, y `clippy -D warnings`
+limpio.
 
 ---
 
@@ -444,6 +601,6 @@ bloqueo en el hilo de audio, y `clippy -D warnings` limpio.
 | 1 | Micrófono virtual PipeWire con tono de prueba | ✅ Hecha |
 | 2 | Protocolo, códec (Opus, jitter buffer, PLC, deriva) y cifrado, con tests | ✅ Hecha |
 | 3 | Receptor de red en el PC + cliente de prueba que envía el micrófono del propio PC | ✅ Hecha |
-| 4 | App Android: captura AAudio, Opus, envío, Foreground Service | ⏳ |
+| 4 | App Android: captura AAudio, Opus, envío, Foreground Service | ✅ Hecha |
 | 5 | Modo USB (`adb reverse` automático) y modo Wi-Fi (mDNS, QR, emparejamiento) | ⏳ |
 | 6 | Interfaz (Slint), bandeja de KDE, reconexión, supresión de ruido, PKGBUILD, systemd | ⏳ |

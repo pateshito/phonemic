@@ -39,13 +39,13 @@ phonemic/
 │       ├── phonemic.desktop
 │       ├── phonemic.service      # systemd --user
 │       └── firewall/{firewalld.xml, ufw.profile}
-└── android/                      # Fase 4
-    ├── rust/                     # cdylib `libphonemic_android.so` (AAudio + Opus + red + UI Slint)
-    │   └── src/{lib.rs, capture.rs, sender.rs, jni.rs, ui.rs}
-    ├── app/                      # Gradle: capa Kotlin mínima
-    │   ├── build.gradle.kts
-    │   └── src/main/{AndroidManifest.xml, kotlin/.../MicService.kt, MainActivity.kt}
-    └── build-android.sh
+├── build-android.sh              # Fase 4 ✔: .so por ABI (cargo + NDK) y APK firmado
+└── android/                      # Fase 4 ✔
+    ├── rust/                     # cdylib `libphonemic_android.so`
+    │   └── src/{lib.rs, engine.rs, aaudio.rs, jni_api.rs, tests.rs}
+    ├── app/                      # Gradle (AGP 9, Kotlin integrado, sin AndroidX)
+    │   └── src/main/{AndroidManifest.xml, java/dev/phonemic/*.kt, res/}
+    └── gradlew                   # wrapper de Gradle 9.6.1
 ```
 
 ## Decisiones que cambian el prompt original (con motivo)
@@ -107,3 +107,30 @@ phonemic/
 17. **Pendiente medir la latencia de extremo a extremo** con el celular real (Fase 4/5).
     Estimación por LAN: captura 10 ms + red 2–5 ms + jitter 20 ms + ring (cuántum + 5 ms)
     + cuántum de PipeWire ≈ 55–65 ms con cuántum de 480.
+
+### Fase 4
+
+18. **Bindings propios de AAudio en vez del crate `ndk`** (cambia la decisión 4). El preset
+    de entrada (`AAudioStreamBuilder_setInputPreset`) es de la API 28: enlazarlo directo
+    impide que la `.so` cargue en Android 8.0/8.1. Se declaran a mano las 20 funciones de
+    la API 26 y el preset se busca con `dlsym`. Es el único `unsafe` del proyecto junto con
+    las funciones JNI, todo documentado (`android/rust/src/aaudio.rs`).
+19. **La interfaz de Android es Kotlin con vistas nativas, no Slint** (cambia la decisión 5).
+    Slint en Android necesita `NativeActivity`, que choca con tener además una `Activity`
+    Kotlin para permisos y un `Service`. Una pantalla de vistas nativas son ~250 líneas, sin
+    dependencias (ni AndroidX), y el APK pesa 4 MB con 3 ABIs. Toda la lógica sigue en Rust
+    (`engine.rs`), que se prueba en el PC contra un servidor real.
+20. **Puente JNI de 6 funciones con JSON**: `start(config)`, `stop`, `status`, `replyPairing`,
+    `setGainDb`, `fingerprint`. Kotlin consulta `status` cada 100 ms; no hay callbacks de Rust
+    a la JVM, así que no hay que adjuntar hilos a la JVM ni guardar referencias globales.
+21. **Android 17 exige `ACCESS_LOCAL_NETWORK`** (permiso en tiempo de ejecución del grupo
+    "Dispositivos cercanos") para conectarse a IPs privadas. Sin él, la conexión por Wi-Fi
+    se agota en silencio. Se pide solo en modo Wi-Fi; USB (127.0.0.1) no lo necesita.
+22. **Servicio en primer plano tipo `microphone`** con `PARTIAL_WAKE_LOCK` y `WifiLock`
+    `LOW_LATENCY` (API 29+, `HIGH_PERF` antes): sin el WifiLock, el ahorro de energía del
+    Wi-Fi agrupa paquetes y el jitter sube a cientos de ms.
+23. **Sin remuestreo en el celular**: se pide 48 kHz mono float y AAudio convierte si el
+    hardware usa otra frecuencia. Si el stream abierto no es 48 kHz, se reintenta en modo
+    compartido (donde el sistema sí convierte) antes de fallar. Si da estéreo, se mezcla a mono.
+24. **Probado en el emulador de API 37** (USB y Wi-Fi, tono y micrófono). Falta probar en
+    API 26 y en el Galaxy A50; la decisión 4 (respaldo con OpenSL ES) queda pendiente de eso.

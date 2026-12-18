@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["pc", "crates/protocol", "crates/codec", "crates/crypto", "crates/net"]
+members = ["pc", "crates/protocol", "crates/codec", "crates/crypto", "crates/net", "android/rust"]
 
 [workspace.package]
 version = "0.1.0"

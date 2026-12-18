@@ -1,0 +1,37 @@
+[package]
+name = "phonemic-android"
+description = "Motor nativo de la app Android de PhoneMic: captura AAudio, Opus, red y puente JNI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "phonemic_android"
+# cdylib: la .so que carga la app. rlib: para los tests en el PC.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+phonemic-protocol.workspace = true
+phonemic-crypto.workspace = true
+phonemic-net.workspace = true
+tokio.workspace = true
+rtrb.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+anyhow.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+android_logger = "0.15"
+libc = "0.2"
+
+# No hereda los lints del workspace porque allí `unsafe_code` es `forbid`, que no
+# se puede relajar. Acá es `deny`: solo los bindings de AAudio y las funciones JNI
+# lo permiten, cada bloque con su justificación.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

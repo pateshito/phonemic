@@ -7,3 +7,8 @@
 /android/local.properties
 *.keystore
 *.jks
+android/app/src/main/jniLibs/
+android/keystore.properties
+android/build/
+android/.kotlin/
+dist/
