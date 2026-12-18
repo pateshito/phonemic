@@ -28,7 +28,9 @@ impl Default for EncoderConfig {
         Self {
             bitrate_bps: 64_000,
             fec: true,
-            expected_loss_pct: 5,
+            // 0 hasta que el PC informe pérdidas: con pérdida > 0 Opus pasa al
+            // modo híbrido para poder meter la redundancia (FEC solo existe en SILK).
+            expected_loss_pct: 0,
             complexity: 10,
         }
     }
@@ -43,8 +45,12 @@ pub struct OpusEncoder {
 
 impl OpusEncoder {
     pub fn new(config: EncoderConfig) -> Result<Self, CodecError> {
-        // VoIP: prioriza inteligibilidad y activa el modo híbrido SILK/CELT para voz.
-        let inner = opus::Encoder::new(SAMPLE_RATE, Channels::Mono, Application::Voip)?;
+        // AUDIO y no VOIP: VOIP filtra y "mejora" la voz y, a 64 kbps, salta entre
+        // CELT (banda completa) y el modo híbrido SILK (banda de teléfono) según
+        // la señal; esos saltos se oyen metálicos y el fondo aparece y desaparece.
+        // Con AUDIO y bitrate ≥ 64 kbps queda siempre en CELT (ver
+        // `examples/opus_modes.rs`).
+        let inner = opus::Encoder::new(SAMPLE_RATE, Channels::Mono, Application::Audio)?;
         let mut enc = Self {
             inner,
             out: [0; MAX_OPUS_PACKET],

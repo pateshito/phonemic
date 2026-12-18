@@ -461,7 +461,9 @@ fn send_frame(
             }
             let (_, enc) = encoder.as_mut().expect("encoder recién creado");
             if s.config.fec {
-                enc.set_expected_loss(shared.loss_pct.load(Ordering::Relaxed).max(5))?;
+                // Solo pérdidas reales (≥ 2 %): con 0 el códec queda en CELT, a calidad completa.
+                let loss = shared.loss_pct.load(Ordering::Relaxed);
+                enc.set_expected_loss(if loss >= 2 { loss } else { 0 })?;
             }
             enc.encode(frame)?
         }

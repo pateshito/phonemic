@@ -61,11 +61,12 @@ pub struct StreamConfig {
 }
 
 impl StreamConfig {
-    /// Valores por defecto para Wi-Fi: Opus 64 kbps con FEC por UDP.
+    /// Valores por defecto para Wi-Fi: Opus 96 kbps por UDP, con FEC solo si
+    /// hay pérdidas.
     pub fn lan_default() -> Self {
         Self {
             codec: Codec::Opus,
-            bitrate_bps: 64_000,
+            bitrate_bps: 96_000,
             fec: true,
             transport: Transport::Udp,
             input_preset: InputPreset::VoiceCommunication,

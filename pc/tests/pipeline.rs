@@ -108,7 +108,7 @@ fn phone_to_pc_end_to_end() {
         .unwrap();
         dgram[o..o + m].copy_from_slice(&sealed[..m]);
         dgram.truncate(o + m);
-        assert!(dgram.len() < 200, "un paquete Opus de 10 ms debería ser chico");
+        assert!(dgram.len() < 300, "un paquete Opus de 10 ms debería ser chico (cabe holgado en un datagrama)");
         datagrams.push(dgram);
     }
 

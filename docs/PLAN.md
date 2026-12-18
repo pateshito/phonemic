@@ -184,3 +184,9 @@ phonemic/
     varían entre distros. Se instala por usuario en `~/.local`.
 37. **Ganancia en vivo** como atómico en `StreamStats`: la ventana la cambia sin tocar el
     hilo de audio.
+38. **Opus en modo AUDIO, no VOIP, y FEC solo con pérdidas reales.** Con VOIP a 64 kbps
+    y FEC con 5 % de pérdida fija, Opus alternaba entre CELT y el modo híbrido SILK
+    (banda de teléfono), y se oía metálico, con el fondo apareciendo y desapareciendo
+    (reportado con el Poco C85). Ahora es AUDIO, la pérdida esperada es la medida por el
+    PC (0 si es menor al 2 %) y Wi-Fi usa 96 kbps: queda en CELT, a calidad completa.
+    `crates/codec/examples/opus_modes.rs` muestra el modo elegido en cada configuración.
