@@ -16,7 +16,10 @@ use phonemic_protocol::{ConnectInfo, MDNS_SERVICE_TYPE, PROTOCOL_VERSION};
 /// contenedores…). Anunciarlas haría que la app intente una IP inalcanzable.
 pub fn is_virtual_interface(name: &str) -> bool {
     const PREFIXES: &[&str] = &["lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "podman", "cni", "flannel", "zt", "tailscale"];
-    PREFIXES.iter().any(|p| name.starts_with(p))
+    // Nombres de Windows ("vEthernet (WSL)", "VirtualBox Host-Only Network"…).
+    const WINDOWS: &[&str] = &["vethernet", "virtualbox", "vmware", "hyper-v", "loopback", "bluetooth", "zerotier", "tailscale"];
+    let lower = name.to_lowercase();
+    PREFIXES.iter().any(|p| name.starts_with(p)) || WINDOWS.iter().any(|w| lower.contains(w))
 }
 
 /// IPv4 locales útiles, con el nombre de su interfaz.
@@ -97,6 +100,17 @@ fn sanitize_label(s: &str) -> String {
     if l.is_empty() { "pc".into() } else { l.chars().take(40).collect() }
 }
 
+/// Enlace `phonemic://` para la IP indicada (lo que codifica el QR).
+pub fn connect_uri(ip: Ipv4Addr, server_name: &str, port: u16, fingerprint: &str) -> String {
+    ConnectInfo {
+        host: ip.to_string(),
+        port,
+        fingerprint: fingerprint.to_string(),
+        name: server_name.to_string(),
+    }
+    .to_uri()
+}
+
 /// Imprime el QR de conexión para la primera IP útil y lista las demás.
 pub fn print_qr(server_name: &str, port: u16, fingerprint: &str) {
     let ips = local_ipv4();
@@ -104,13 +118,7 @@ pub fn print_qr(server_name: &str, port: u16, fingerprint: &str) {
         warn!("no hay ninguna red activa: el celular solo podrá conectarse por USB");
         return;
     };
-    let uri = ConnectInfo {
-        host: ip.to_string(),
-        port,
-        fingerprint: fingerprint.to_string(),
-        name: server_name.to_string(),
-    }
-    .to_uri();
+    let uri = connect_uri(*ip, server_name, port, fingerprint);
     match qrcode::QrCode::new(uri.as_bytes()) {
         Ok(code) => {
             let art = code
@@ -137,10 +145,10 @@ mod tests {
 
     #[test]
     fn virtual_interfaces_are_skipped() {
-        for n in ["lo", "docker0", "br-21ccb14d0fe2", "veth12ab", "virbr0", "tailscale0"] {
+        for n in ["lo", "docker0", "br-21ccb14d0fe2", "veth12ab", "virbr0", "tailscale0", "vEthernet (WSL)", "VirtualBox Host-Only Network"] {
             assert!(is_virtual_interface(n), "{n}");
         }
-        for n in ["enp6s0", "wlan0", "wlp3s0", "enp8s0f4u2", "usb0"] {
+        for n in ["enp6s0", "wlan0", "wlp3s0", "enp8s0f4u2", "usb0", "Ethernet", "Wi-Fi"] {
             assert!(!is_virtual_interface(n), "{n}");
         }
     }

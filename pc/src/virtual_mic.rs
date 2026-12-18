@@ -24,6 +24,8 @@
 //! no toma locks y no hace E/S.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use log::{error, info, warn};
@@ -54,8 +56,6 @@ pub struct VirtualMicConfig {
     pub media_class: String,
     /// Latencia/cuántum pedido al grafo, en frames a 48 kHz (480 = 10 ms).
     pub latency_frames: u32,
-    /// Ganancia lineal aplicada en el callback.
-    pub gain: f32,
 }
 
 impl Default for VirtualMicConfig {
@@ -65,7 +65,6 @@ impl Default for VirtualMicConfig {
             description: "PhoneMic".into(),
             media_class: "Audio/Source".into(),
             latency_frames: 480,
-            gain: 1.0,
         }
     }
 }
@@ -73,7 +72,6 @@ impl Default for VirtualMicConfig {
 /// Estado que vive dentro del callback de tiempo real.
 struct RtState {
     consumer: rtrb::Consumer<f32>,
-    gain: f32,
     stats: Arc<StreamStats>,
 }
 
@@ -85,11 +83,12 @@ impl RtState {
         let available = self.consumer.slots().min(frames);
         let mut peak = 0.0f32;
         let mut samples = out.chunks_exact_mut(SAMPLE_BYTES);
+        let gain = self.stats.gain();
 
         if let Ok(chunk) = self.consumer.read_chunk(available) {
             let (a, b) = chunk.as_slices();
             for (&s, dst) in a.iter().chain(b.iter()).zip(&mut samples) {
-                let v = s * self.gain;
+                let v = s * gain;
                 peak = peak.max(v.abs());
                 dst.copy_from_slice(&v.to_le_bytes());
             }
@@ -127,7 +126,8 @@ pub fn format_pod_bytes() -> Result<Vec<u8>> {
 }
 
 /// Crea el micrófono virtual y bloquea el hilo actual ejecutando el main loop
-/// de PipeWire hasta recibir SIGINT/SIGTERM o un error del stream.
+/// de PipeWire hasta recibir SIGINT/SIGTERM, un error del stream, o hasta que
+/// `stop` pase a `true` (así lo cierra la interfaz gráfica desde otro hilo).
 ///
 /// `on_ready` se invoca justo antes de entrar al loop. Los hilos auxiliares
 /// deben crearse ahí: PipeWire recibe SIGINT/SIGTERM por `signalfd`, que solo
@@ -139,6 +139,7 @@ pub fn run(
     config: &VirtualMicConfig,
     consumer: rtrb::Consumer<f32>,
     stats: Arc<StreamStats>,
+    stop: Option<Arc<AtomicBool>>,
     on_ready: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     pw::init();
@@ -151,21 +152,36 @@ pub fn run(
         "no se pudo conectar con PipeWire. ¿Está corriendo? Prueba: systemctl --user status pipewire",
     )?;
 
-    // Ctrl+C / systemctl stop → salir limpio del loop.
-    let _sigint = {
+    // Ctrl+C / systemctl stop → salir limpio del loop. Solo en el hilo principal
+    // (pipewire-rs lo exige); en la interfaz gráfica se cierra con `stop`.
+    let on_main = std::thread::current().name() == Some("main");
+    let _sigint = on_main.then(|| {
         let ml = mainloop.clone();
         mainloop.loop_().add_signal_local(Signal::INT, move || {
             info!("SIGINT recibido, cerrando…");
             ml.quit();
         })
-    };
-    let _sigterm = {
+    });
+    let _sigterm = on_main.then(|| {
         let ml = mainloop.clone();
         mainloop.loop_().add_signal_local(Signal::TERM, move || {
             info!("SIGTERM recibido, cerrando…");
             ml.quit();
         })
-    };
+    });
+
+    // Desde otro hilo no se puede tocar el loop: lo miramos cada 100 ms.
+    let _stop_timer = stop.map(|stop| {
+        let ml = mainloop.clone();
+        let timer = mainloop.loop_().add_timer(move |_| {
+            if stop.load(Ordering::Relaxed) {
+                ml.quit();
+            }
+        });
+        let every = Some(Duration::from_millis(100));
+        let _ = timer.update_timer(every, every);
+        timer
+    });
 
     let latency = format!("{}/{}", config.latency_frames, SAMPLE_RATE);
     let props = properties! {
@@ -186,11 +202,7 @@ pub fn run(
     let stream = pw::stream::StreamBox::new(&core, "phonemic-source", props)
         .context("no se pudo crear el stream de PipeWire")?;
 
-    let rt = RtState {
-        consumer,
-        gain: config.gain,
-        stats,
-    };
+    let rt = RtState { consumer, stats };
 
     let ml_for_state = mainloop.clone();
     let _listener = stream
@@ -287,9 +299,9 @@ mod tests {
             prod.push(v).unwrap();
         }
         let stats = Arc::new(StreamStats::default());
+        stats.set_gain(2.0);
         let mut rt = RtState {
             consumer: cons,
-            gain: 2.0,
             stats: stats.clone(),
         };
         let mut out = vec![0xAAu8; 5 * STRIDE];

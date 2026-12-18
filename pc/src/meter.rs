@@ -6,8 +6,10 @@
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 /// Estadísticas del stream, escritas por el callback y leídas por la UI/log.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct StreamStats {
+    /// Ganancia lineal que aplica el callback, como bits de `f32` (la UI la cambia en vivo).
+    gain_bits: AtomicU32,
     /// Pico desde la última lectura, como bits de `f32` (lineal, 0.0–1.0+).
     peak_bits: AtomicU32,
     /// Muestras rellenadas con silencio porque el ring buffer estaba vacío.
@@ -18,7 +20,29 @@ pub struct StreamStats {
     quantum: AtomicU32,
 }
 
+impl Default for StreamStats {
+    fn default() -> Self {
+        Self {
+            gain_bits: AtomicU32::new(1f32.to_bits()),
+            peak_bits: AtomicU32::new(0),
+            underrun_samples: AtomicU64::new(0),
+            delivered_samples: AtomicU64::new(0),
+            quantum: AtomicU32::new(0),
+        }
+    }
+}
+
 impl StreamStats {
+    /// Ganancia lineal actual. Seguro para tiempo real.
+    #[inline]
+    pub fn gain(&self) -> f32 {
+        f32::from_bits(self.gain_bits.load(Ordering::Relaxed))
+    }
+
+    pub fn set_gain(&self, linear: f32) {
+        self.gain_bits.store(linear.max(0.0).to_bits(), Ordering::Relaxed);
+    }
+
     /// Registra un bloque procesado. Seguro para tiempo real.
     #[inline]
     pub fn record(&self, block_peak: f32, delivered: usize, underrun: usize) {
@@ -105,6 +129,9 @@ mod tests {
         assert_eq!(s.take_peak(), 0.0);
         assert_eq!(s.delivered_samples(), 30);
         assert_eq!(s.underrun_samples(), 3);
+        assert_eq!(s.gain(), 1.0);
+        s.set_gain(0.5);
+        assert_eq!(s.gain(), 0.5);
     }
 
     #[test]

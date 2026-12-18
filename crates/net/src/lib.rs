@@ -18,7 +18,7 @@ use std::time::Duration;
 
 pub use client::{ClientConfig, ClientEvent, SenderShared, spawn_sender_thread};
 pub use pairing::PairingPrompt;
-pub use server::{AudioSink, ReceiverStats, Server, ServerConfig, ServerEvent};
+pub use server::{AudioSink, ReceiverStats, Server, ServerConfig, ServerEvent, ServerHandle};
 
 /// Tiempo máximo para completar el handshake Noise.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);

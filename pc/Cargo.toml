@@ -11,8 +11,6 @@ name = "phonemic"
 path = "src/main.rs"
 
 [dependencies]
-# v0_3_49 habilita `Buffer::requested()` (frames pedidos por el grafo). CachyOS trae PipeWire 1.x.
-pipewire = { version = "0.10", features = ["v0_3_49"] }
 phonemic-protocol.workspace = true
 phonemic-codec.workspace = true
 phonemic-crypto.workspace = true
@@ -26,6 +24,21 @@ env_logger = "0.11"
 mdns-sd = "0.23"
 if-addrs = "0.16"
 qrcode = { version = "0.15", default-features = false }
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit"] }
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# v0_3_49 habilita `Buffer::requested()` (frames pedidos por el grafo). CachyOS trae PipeWire 1.x.
+pipewire = { version = "0.10", features = ["v0_3_49"] }
+
+[target.'cfg(windows)'.dependencies]
+cpal = "0.18"
+winreg = "0.55"
+mslnk = "0.1"
+
+[build-dependencies]
+winresource = "0.1"
 
 [lints]
 workspace = true

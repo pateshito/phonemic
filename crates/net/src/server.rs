@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use log::{debug, info, warn};
-use phonemic_crypto::{Identity, Role, SecureTransport, TrustStore};
+use phonemic_crypto::{Identity, Role, SecureTransport, TrustStore, TrustedDevice};
 use phonemic_protocol::audio::{AudioHeader, OuterHeader};
 use phonemic_protocol::{ByeReason, ControlMessage, MAX_DATAGRAM, PROTOCOL_VERSION, StreamConfig};
 use tokio::net::tcp::OwnedReadHalf;
@@ -134,6 +134,13 @@ impl Server {
         self.tcp.local_addr().expect("socket TCP sin dirección")
     }
 
+    /// Acceso a la lista de celulares emparejados mientras el servidor corre.
+    pub fn handle(&self) -> ServerHandle {
+        ServerHandle {
+            inner: self.inner.clone(),
+        }
+    }
+
     /// Atiende conexiones hasta que `shutdown` pase a `true`.
     pub async fn run(self, mut shutdown: watch::Receiver<bool>) -> Result<(), NetError> {
         let addr = self.local_addr();
@@ -178,6 +185,28 @@ impl Server {
         .await;
         udp_task.abort();
         Ok(())
+    }
+}
+
+/// Para que la interfaz vea y borre celulares emparejados sin parar el servidor.
+#[derive(Clone)]
+pub struct ServerHandle {
+    inner: Arc<Inner>,
+}
+
+impl ServerHandle {
+    pub fn trusted_devices(&self) -> Vec<TrustedDevice> {
+        lock(&self.inner.trust).devices().to_vec()
+    }
+
+    /// Olvida un celular: la próxima vez tendrá que emparejarse de nuevo.
+    pub fn forget(&self, fingerprint: &str) -> bool {
+        let mut store = lock(&self.inner.trust);
+        let removed = store.remove(fingerprint);
+        if removed {
+            self.inner.save_trust(&store);
+        }
+        removed
     }
 }
 
