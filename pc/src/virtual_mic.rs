@@ -36,8 +36,8 @@ use pw::stream::{StreamFlags, StreamState};
 
 use crate::meter::StreamStats;
 
-/// Frecuencia de muestreo fija del micrófono virtual.
-pub const SAMPLE_RATE: u32 = 48_000;
+/// Frecuencia de muestreo fija del micrófono virtual (la del protocolo).
+pub use phonemic_protocol::SAMPLE_RATE;
 /// Canales: mono.
 pub const CHANNELS: u32 = 1;
 const SAMPLE_BYTES: usize = std::mem::size_of::<f32>();

@@ -8,15 +8,16 @@ phonemic/
 ├── README.md                     # Fase 6 (español: instalación en 5 pasos + solución de problemas)
 ├── docs/PLAN.md                  # este archivo
 ├── crates/
-│   ├── protocol/                 # Fase 2: paquetes, handshake, emparejamiento (serde + bincode)
-│   │   └── src/{lib.rs, packet.rs, control.rs, pairing.rs}
-│   ├── codec/                    # Fase 2: Opus, jitter buffer adaptativo, PLC, drift (rubato)
-│   │   └── src/{lib.rs, opus.rs, jitter.rs, drift.rs}
+│   ├── protocol/                 # Fase 2 ✔: paquetes, framing TCP, control (serde + postcard), URI del QR
+│   │   └── src/{lib.rs, audio.rs, frame.rs, control.rs, uri.rs}
+│   ├── codec/                    # Fase 2 ✔: Opus, PCM, jitter buffer adaptativo, PLC, drift (rubato)
+│   │   └── src/{lib.rs, opus.rs, pcm.rs, jitter.rs, decoder.rs, drift.rs}
 │   ├── net/                      # Fase 3/5: UDP/TCP (tokio), mDNS (mdns-sd), reconexión
 │   │   └── src/{lib.rs, udp.rs, control.rs, discovery.rs, reconnect.rs}
-│   └── crypto/                   # Fase 2: Noise XX (snow) + código de verificación de 6 dígitos
-│       └── src/{lib.rs, handshake.rs, transport.rs, trust_store.rs}
+│   └── crypto/                   # Fase 2 ✔: Noise XX (snow) + código de verificación de 6 dígitos
+│       └── src/{lib.rs, identity.rs, handshake.rs, transport.rs, trust.rs}
 ├── pc/                           # binario `phonemic`
+│   ├── tests/pipeline.rs         # Fase 2 ✔: integración celular → PC en memoria
 │   ├── src/
 │   │   ├── main.rs               # CLI (clap), --headless           [Fase 1 ✔]
 │   │   ├── virtual_mic.rs        # nodo PipeWire Audio/Source       [Fase 1 ✔]
@@ -70,4 +71,18 @@ phonemic/
    en el NDK), los permisos en tiempo de ejecución, la notificación y `WifiManager.MulticastLock`
    (sin él Android descarta el multicast de mDNS). Todo lo demás es Rust.
 7. **Drift de reloj**: el grafo de PipeWire marca el ritmo (pull). El receptor mide el nivel
-   del jitter buffer y ajusta la relación de remuestreo de `rubato` (±0,1 % aprox.).
+   del jitter buffer y un controlador PI ajusta la relación de `rubato` (máximo ±0,5 %;
+   kp = 1e-3/480, ki = 1e-9 → ζ ≈ 0,7). Simulado: 30 min con ±300 ppm, retardo estable en
+   20 ms, sin underruns.
+8. **`postcard` en lugar de `bincode`.** `bincode` 3.0.0 es un crate vacío que solo da error
+   de compilación (el proyecto se abandonó) y 2.x ya no tiene mantenimiento. `postcard` 1.x
+   es estable, compacto y usa serde igual. Los paquetes de audio no usan serde: tienen un
+   formato binario fijo escrito a mano (camino caliente, sin asignaciones).
+9. **Nonces separados**: audio = número de secuencia (< 2³²), control = 2⁶³ + contador, ambos
+   en modo *stateless* de snow. Nunca se repiten bajo la misma clave. Ventana anti-repetición
+   de 128 paquetes para el audio.
+10. **Underrun = estirar, no saltar**: si el jitter buffer se queda sin datos, aplica PLC sin
+    consumir el número de secuencia. Un paquete que llega tarde igual se reproduce y el retardo
+    real crece junto con el objetivo. Después de 60 ms sin datos vuelve a rellenar desde cero.
+11. **Códec fijo por sesión**: el jitter buffer guarda solo el payload. Cambiar entre Opus y
+    PCM implica crear un decodificador nuevo y reiniciar el buffer.

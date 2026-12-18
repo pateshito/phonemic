@@ -13,11 +13,16 @@ path = "src/main.rs"
 [dependencies]
 # v0_3_49 habilita `Buffer::requested()` (frames pedidos por el grafo). CachyOS trae PipeWire 1.x.
 pipewire = { version = "0.10", features = ["v0_3_49"] }
-rtrb = "0.3"
+phonemic-protocol.workspace = true
+rtrb.workspace = true
 clap = { version = "4", features = ["derive"] }
-anyhow = "1"
-log = "0.4"
+anyhow.workspace = true
+log.workspace = true
 env_logger = "0.11"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+phonemic-codec.workspace = true
+phonemic-crypto.workspace = true

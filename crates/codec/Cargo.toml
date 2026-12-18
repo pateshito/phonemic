@@ -1,0 +1,17 @@
+[package]
+name = "phonemic-codec"
+description = "Opus, PCM, jitter buffer adaptativo, PLC y compensación de deriva para PhoneMic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+phonemic-protocol.workspace = true
+# opus 0.4 → opusic-sys con libopus estática (cmake): sirve igual para Android.
+opus.workspace = true
+rubato.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

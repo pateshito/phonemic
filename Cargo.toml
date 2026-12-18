@@ -1,12 +1,28 @@
 [workspace]
 resolver = "3"
-members = ["pc"]
+members = ["pc", "crates/protocol", "crates/codec", "crates/crypto"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.85"
+
+[workspace.dependencies]
+phonemic-protocol = { path = "crates/protocol" }
+phonemic-codec = { path = "crates/codec" }
+phonemic-crypto = { path = "crates/crypto" }
+serde = { version = "1", features = ["derive"] }
+postcard = { version = "1", features = ["use-std"] }
+serde_json = "1"
+thiserror = "2"
+opus = "0.4"
+rubato = "5"
+snow = "0.10"
+blake2 = "0.11"
+anyhow = "1"
+log = "0.4"
+rtrb = "0.3"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
