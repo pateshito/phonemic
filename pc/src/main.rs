@@ -197,7 +197,7 @@ fn spawn_status_printer(rx: Arc<Receiver>, stats: Arc<StreamStats>, running: Arc
             while running.load(Ordering::Relaxed) {
                 thread::sleep(Duration::from_millis(100));
                 ticks += 1;
-                if ticks % 10 != 0 {
+                if ticks % 10 != 0 || terminal::prompt_active() {
                     continue;
                 }
                 let db = to_dbfs(stats.take_peak());
@@ -293,7 +293,7 @@ fn spawn_meter_printer(stats: Arc<StreamStats>, running: Arc<AtomicBool>) -> thr
             while running.load(Ordering::Relaxed) {
                 thread::sleep(Duration::from_millis(100));
                 ticks += 1;
-                if ticks % 10 != 0 {
+                if ticks % 10 != 0 || terminal::prompt_active() {
                     continue;
                 }
                 let db = to_dbfs(stats.take_peak());

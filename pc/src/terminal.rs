@@ -1,9 +1,17 @@
 //! Interacción por terminal para el modo sin interfaz (`--headless`).
 
 use std::io::{BufRead, IsTerminal, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use phonemic_crypto::format_sas;
 use phonemic_net::PairingPrompt;
+
+/// Hay una pregunta abierta en la terminal: la línea de estado no debe taparla.
+static PROMPT_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+pub fn prompt_active() -> bool {
+    PROMPT_ACTIVE.load(Ordering::Relaxed)
+}
 
 /// Muestra el código de emparejamiento y pregunta al usuario.
 ///
@@ -24,17 +32,23 @@ pub async fn handle_pairing(prompt: PairingPrompt, auto_accept: bool) {
         eprintln!("Sin terminal interactiva: rechazado. Usa --accept-new o empareja desde la interfaz.");
         false
     } else {
-        tokio::task::spawn_blocking(move || {
-            eprint!("¿El otro dispositivo muestra el mismo código {code}? [s/N]: ");
+        PROMPT_ACTIVE.store(true, Ordering::Relaxed);
+        let answer = tokio::task::spawn_blocking(move || {
+            eprintln!("¿El celular muestra el mismo código {code}?");
+            eprint!("Escribe s y presiona Enter para aceptar (cualquier otra cosa rechaza): ");
             let _ = std::io::stderr().flush();
             let mut line = String::new();
             let _ = std::io::stdin().lock().read_line(&mut line);
             matches!(line.trim().to_lowercase().as_str(), "s" | "si" | "sí" | "y" | "yes")
         })
         .await
-        .unwrap_or(false)
+        .unwrap_or(false);
+        PROMPT_ACTIVE.store(false, Ordering::Relaxed);
+        answer
     };
-    if !accepted {
+    if accepted {
+        eprintln!("Aceptado en el PC. Si todavía no lo hiciste, toca \"Sí, coincide\" en el celular.");
+    } else {
         eprintln!("Emparejamiento rechazado.");
     }
     let _ = prompt.reply.send(accepted);
