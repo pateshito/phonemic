@@ -1,0 +1,9 @@
+/target
+*.raw
+*.wav
+# Android (Fase 4)
+/android/app/build/
+/android/.gradle/
+/android/local.properties
+*.keystore
+*.jks
