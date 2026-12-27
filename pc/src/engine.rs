@@ -82,6 +82,7 @@ impl Engine {
                     server_name: server_name.clone(),
                     identity,
                     trust_path: Some(paths::trust_path()),
+                    mute: stats.mute.clone(),
                 },
                 receiver.clone(),
                 ev_tx,
@@ -184,6 +185,9 @@ fn log_event(ev: &ServerEvent) {
         ServerEvent::Streaming { name, peer, config } => {
             let fec = if config.codec == Codec::Opus && config.fec { ", con FEC" } else { "" };
             info!("recibiendo de \"{name}\" ({peer}): {}{fec}", describe_stream(config));
+        }
+        ServerEvent::Muted { name, muted } => {
+            info!("{} desde \"{name}\"", if *muted { "silenciado" } else { "micrófono reactivado" })
         }
         ServerEvent::Disconnected { name, reason } => info!("\"{name}\" se desconectó: {reason}"),
     }

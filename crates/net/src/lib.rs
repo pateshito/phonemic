@@ -11,12 +11,14 @@
 
 pub mod channel;
 pub mod client;
+pub mod mute;
 pub mod pairing;
 pub mod server;
 
 use std::time::Duration;
 
 pub use client::{ClientConfig, ClientEvent, SenderShared, spawn_sender_thread};
+pub use mute::MuteSwitch;
 pub use pairing::PairingPrompt;
 pub use server::{AudioSink, ReceiverStats, Server, ServerConfig, ServerEvent, ServerHandle};
 

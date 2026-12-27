@@ -192,9 +192,21 @@ phonemic/
     `crates/codec/examples/opus_modes.rs` muestra el modo elegido en cada configuración.
 39. **Silenciar manda silencio, no corta el audio.** El celular sigue enviando paquetes (con
     ganancia 0) y el PC sigue vaciando el ring, así la sesión y el colchón siguen vivos y al
-    reactivar el audio vuelve al instante. Son dos interruptores independientes y no cambia
-    el protocolo, así que las versiones anteriores siguen siendo compatibles.
+    reactivar el audio vuelve al instante. (Hasta la 0.4.0 eran dos interruptores
+    independientes; ver 42.)
 40. **La negociación de emparejamiento escucha mientras el usuario decide**: si el otro lado
     rechaza o se va, la pregunta se cierra sola en vez de quedar hasta 2 minutos.
 41. **Un solo hilo arranca y detiene el motor en Android**: "Detener" durante el arranque ya
     no deja el micrófono abierto, y un error sin reintento apaga el servicio.
+42. **El silencio se sincroniza con un mensaje nuevo (`SetMuted`)** al final de la lista de
+    mensajes de control, para no cambiar los números de los demás. `PROTOCOL_VERSION` sigue
+    en 1: el PC solo lo manda a una app 0.5 o posterior, y la app solo después de recibir
+    uno, así que las versiones anteriores siguen funcionando. Al conectar gana el silencio:
+    nunca se abre un micrófono que alguien dejó cerrado.
+43. **Tecla global**: `global-hotkey` en Windows y X11. En Wayland una app no puede escuchar
+    el teclado, así que se usa el portal *GlobalShortcuts* y la tecla la administra el
+    escritorio.
+44. **Aviso de versión nueva**: consulta a la API pública de GitHub al abrir y cada hora. Es
+    una excepción pedida a "nada de servidores externos": no manda datos y no descarga nada.
+    Lee la lista de versiones y no `/latest`, que ignora las marcadas como prueba. Avisa
+    solo si la versión trae el archivo de ese lado (`.exe` para el PC, `.apk` para la app).

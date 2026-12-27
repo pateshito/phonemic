@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use phonemic_crypto::Identity;
 use phonemic_net::client::{self, ClientConfig, ClientEvent, SenderShared, spawn_sender_thread};
-use phonemic_net::{AudioSink, NetError, PairingPrompt, ReceiverStats, Server, ServerConfig, ServerEvent};
+use phonemic_net::{AudioSink, MuteSwitch, NetError, PairingPrompt, ReceiverStats, Server, ServerConfig, ServerEvent};
 use phonemic_protocol::audio::AudioHeader;
 use phonemic_protocol::{ByeReason, Codec, FRAME_SAMPLES, StreamConfig, Transport};
 use tokio::sync::{mpsc, watch};
@@ -54,17 +54,20 @@ struct TestServer {
     handle: JoinHandle<Result<(), NetError>>,
     pairing_prompts: Arc<AtomicUsize>,
     sas: Arc<Mutex<Option<u32>>>,
+    mute: Arc<MuteSwitch>,
 }
 
 async fn start_server(bind: &str, trust: Option<PathBuf>, accept: bool) -> TestServer {
     let sink = Arc::new(TestSink::default());
     let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
+    let mute = Arc::new(MuteSwitch::default());
     let server = Server::bind(
         ServerConfig {
             bind: bind.parse().unwrap(),
             server_name: "pc-de-prueba".into(),
             identity: Identity::generate().unwrap(),
             trust_path: trust,
+            mute: mute.clone(),
         },
         sink.clone(),
         ev_tx,
@@ -93,6 +96,7 @@ async fn start_server(bind: &str, trust: Option<PathBuf>, accept: bool) -> TestS
         handle,
         pairing_prompts,
         sas,
+        mute,
     }
 }
 
@@ -308,6 +312,7 @@ async fn start_undecided_server() -> (SocketAddr, mpsc::UnboundedReceiver<Pairin
             server_name: "pc-de-prueba".into(),
             identity: Identity::generate().unwrap(),
             trust_path: None,
+            mute: Arc::default(),
         },
         Arc::new(TestSink::default()),
         ev_tx,
@@ -355,4 +360,50 @@ async fn peer_accepting_first_still_pairs() {
     wait_for("la sesión", || cli.shared.is_streaming()).await;
     cli.stop().await.unwrap();
     let _ = sd.send(true);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mute_is_synchronized_both_ways() {
+    let srv = start_server("127.0.0.1:0", None, true).await;
+    let cli = start_client(srv.addr, Identity::generate().unwrap(), None, StreamConfig::lan_default());
+    wait_for("la sesión", || srv.sink.count() >= 5).await;
+
+    srv.mute.set(true);
+    wait_for("silencio del PC en el celular", || cli.shared.is_muted()).await;
+    cli.shared.set_muted(false);
+    wait_for("el celular reactiva el PC", || !srv.mute.is_muted()).await;
+    cli.shared.set_muted(true);
+    wait_for("silencio del celular en el PC", || srv.mute.is_muted()).await;
+    srv.mute.toggle();
+    wait_for("el PC reactiva el celular", || !cli.shared.is_muted()).await;
+
+    // Muchos cambios cruzados: al final los dos quedan iguales.
+    for i in 0..50 {
+        if i % 2 == 0 { srv.mute.toggle() } else { cli.shared.set_muted(i % 3 == 0); true };
+        tokio::time::sleep(Duration::from_micros(300)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(srv.mute.is_muted(), cli.shared.is_muted());
+
+    let before = srv.sink.count();
+    wait_for("que siga llegando audio", || srv.sink.count() > before + 5).await;
+    cli.stop().await.unwrap();
+    let _ = srv.shutdown.send(true);
+}
+
+/// Al conectar, si uno estaba silenciado, quedan silenciados los dos.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn muted_side_wins_when_connecting() {
+    for pc_muted in [true, false] {
+        let srv = start_server("127.0.0.1:0", None, true).await;
+        srv.mute.set(pc_muted);
+        let cli = start_client(srv.addr, Identity::generate().unwrap(), None, StreamConfig::lan_default());
+        cli.shared.set_muted(!pc_muted);
+        wait_for("la sesión", || srv.sink.count() >= 5).await;
+        wait_for("los dos silenciados", || srv.mute.is_muted() && cli.shared.is_muted()).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(srv.mute.is_muted() && cli.shared.is_muted());
+        cli.stop().await.unwrap();
+        let _ = srv.shutdown.send(true);
+    }
 }

@@ -22,6 +22,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant as TokioInstant, interval, sleep_until, timeout};
 
 use crate::channel::{ControlChannel, FrameReader, Incoming, finish_writer, handshake, lock, spawn_writer};
+use crate::mute::{MuteSwitch, supports_sync};
 use crate::pairing::{PairingOutcome, PairingPrompt, negotiate};
 use crate::{HANDSHAKE_TIMEOUT, IDLE_TIMEOUT, KEEPALIVE_INTERVAL, NetError, SETUP_TIMEOUT, micros_since, session_id_from_hash};
 
@@ -58,6 +59,8 @@ pub struct ServerConfig {
     pub identity: Identity,
     /// Dónde guardar los dispositivos de confianza (`None` = solo en memoria).
     pub trust_path: Option<PathBuf>,
+    /// Silencio del PC; se mantiene igual al del celular conectado.
+    pub mute: Arc<MuteSwitch>,
 }
 
 /// Eventos para la interfaz o el log.
@@ -69,6 +72,8 @@ pub enum ServerEvent {
     PairingRequest(PairingPrompt),
     Paired { name: String, fingerprint: String },
     Streaming { name: String, peer: SocketAddr, config: StreamConfig },
+    /// Silenciaron o reactivaron desde el celular (ya aplicado a `ServerConfig::mute`).
+    Muted { name: String, muted: bool },
     Disconnected { name: String, reason: String },
 }
 
@@ -87,6 +92,7 @@ struct Inner {
     trust_path: Option<PathBuf>,
     active: Mutex<Option<Active>>,
     sink: Arc<dyn AudioSink>,
+    mute: Arc<MuteSwitch>,
     events: mpsc::UnboundedSender<ServerEvent>,
     clock: Instant,
     next_conn_id: AtomicU64,
@@ -123,6 +129,7 @@ impl Server {
                 trust_path: cfg.trust_path,
                 active: Mutex::new(None),
                 sink,
+                mute: cfg.mute,
                 events,
                 clock: Instant::now(),
                 next_conn_id: AtomicU64::new(1),
@@ -286,7 +293,7 @@ async fn handle_conn(
         let ControlMessage::Hello {
             protocol_version,
             device_name,
-            ..
+            app_version,
         } = ch.recv_control(SETUP_TIMEOUT, "Hello").await?
         else {
             return Err(NetError::Unexpected("se esperaba Hello".into()));
@@ -385,7 +392,7 @@ async fn handle_conn(
             config,
         });
 
-        let r = stream_loop(inner, &mut ch, kick_rx, &mut shutdown, &device_name, peer).await;
+        let r = stream_loop(inner, &mut ch, kick_rx, &mut shutdown, &device_name, peer, supports_sync(&app_version)).await;
 
         let mut active = lock(&inner.active);
         if active.as_ref().map(|a| a.conn_id) == Some(conn_id) {
@@ -408,7 +415,12 @@ async fn stream_loop(
     shutdown: &mut watch::Receiver<bool>,
     name: &str,
     peer: SocketAddr,
+    mute_sync: bool,
 ) -> Result<ByeReason, NetError> {
+    let mut mute_changes = inner.mute.subscribe();
+    if mute_sync {
+        ch.send(&ControlMessage::SetMuted { muted: inner.mute.is_muted() })?;
+    }
     let mut report = interval(KEEPALIVE_INTERVAL);
     report.tick().await;
     let mut deadline = TokioInstant::now() + IDLE_TIMEOUT;
@@ -431,9 +443,20 @@ async fn stream_loop(
                                 config: c,
                             });
                         }
+                        ControlMessage::SetMuted { muted } => {
+                            inner.mute.apply_remote(muted);
+                            // Eco: si los dos lados cambiaron a la vez, quedan iguales.
+                            ch.send(&ControlMessage::SetMuted { muted })?;
+                            let _ = inner.events.send(ServerEvent::Muted { name: name.to_string(), muted });
+                        }
                         ControlMessage::Bye(reason) => return Ok(reason),
                         other => debug!("ignorado: {other:?}"),
                     },
+                }
+            }
+            Ok(()) = mute_changes.changed() => {
+                if mute_sync {
+                    ch.send(&ControlMessage::SetMuted { muted: inner.mute.is_muted() })?;
                 }
             }
             _ = report.tick() => {

@@ -16,6 +16,42 @@
             android:text="@string/app_name"
             android:textAppearance="@android:style/TextAppearance.Material.Headline" />
 
+        <LinearLayout
+            android:id="@+id/update"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/update_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textAppearance="@android:style/TextAppearance.Material.Subhead"
+                android:textColor="?android:attr/colorAccent" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/update_get"
+                    style="@android:style/Widget.Material.Button.Borderless.Colored"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/update_get" />
+
+                <Button
+                    android:id="@+id/update_later"
+                    style="@android:style/Widget.Material.Button.Borderless.Colored"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/update_later" />
+            </LinearLayout>
+        </LinearLayout>
+
         <TextView
             android:id="@+id/state"
             android:layout_width="wrap_content"
@@ -103,6 +139,7 @@
             android:layout_height="wrap_content"
             android:hint="@string/server_hint"
             android:importantForAutofill="no"
+            android:saveEnabled="false"
             android:inputType="textUri"
             android:singleLine="true" />
 

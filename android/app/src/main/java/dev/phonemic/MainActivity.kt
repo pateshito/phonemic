@@ -3,8 +3,11 @@ package dev.phonemic
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.net.Uri
 import android.text.Editable
 import android.text.TextWatcher
@@ -37,6 +40,8 @@ class MainActivity : Activity() {
     private lateinit var vuLabel: TextView
     private lateinit var toggle: Button
     private lateinit var mute: Button
+    private var shownMuted: Boolean? = null
+    private var shownUpdate: AppUpdate? = null
     private lateinit var mode: RadioGroup
     private lateinit var server: EditText
     private lateinit var usbHelp: TextView
@@ -92,7 +97,10 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 // IP escrita a mano: ya no sabemos qué huella esperar.
-                if (!settingServer) settings.expectedFingerprint = ""
+                if (!settingServer) {
+                    settings.expectedFingerprint = ""
+                    settings.server = s.toString() // que no se pierda al girar la pantalla
+                }
             }
         })
         voice.isChecked = settings.noiseSuppression
@@ -125,7 +133,45 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.fingerprint).text =
             getString(R.string.fingerprint, NativeBridge.fingerprint(filesDir.absolutePath))
         updateModeViews()
+        findViewById<Button>(R.id.update_get).setOnClickListener {
+            UpdateChecker.found?.let { openUrl(it.url) }
+        }
+        findViewById<Button>(R.id.update_later).setOnClickListener {
+            UpdateChecker.dismissed = UpdateChecker.found?.version
+            showUpdate()
+        }
+        // Al abrir la app se pregunta siempre; al girar la pantalla, no.
+        if (savedInstanceState == null) {
+            UpdateChecker.dismissed = null
+            UpdateChecker.check(versionName(), ::showUpdate)
+        }
+        showUpdate()
         handleLink(intent)
+    }
+
+    private fun versionName(): String = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+
+    private fun openUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, url, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun showUpdate() {
+        shownUpdate = UpdateChecker.found
+        val u = shownUpdate?.takeIf { it.version != UpdateChecker.dismissed }
+        findViewById<View>(R.id.update).visibility = if (u == null) View.GONE else View.VISIBLE
+        if (u != null) findViewById<TextView>(R.id.update_text).text = getString(R.string.update_found, u.version)
+    }
+
+    /** Cada hora con la app en pantalla; si estuvo más tiempo en segundo plano, al volver. */
+    private val updateTimer = object : Runnable {
+        override fun run() {
+            if (UpdateChecker.dueIn() == 0L) UpdateChecker.check(versionName(), ::showUpdate)
+            handler.postDelayed(this, UpdateChecker.dueIn().coerceAtLeast(1000))
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -136,13 +182,21 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         handler.post(poller)
+        handler.post(updateTimer)
         if (settings.mode == "wifi") startDiscovery(askPermission = false)
     }
 
     override fun onPause() {
         handler.removeCallbacks(poller)
+        handler.removeCallbacks(updateTimer)
         discovery.stop()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        // Al girar la pantalla se crea otra pantalla, que vuelve a mostrar la pregunta.
+        dismissPairing()
+        super.onDestroy()
     }
 
     private fun setServer(text: String) {
@@ -273,6 +327,8 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
+        // Si la respuesta llegó justo al girar la pantalla, la recibió la pantalla vieja.
+        if (UpdateChecker.found != shownUpdate) showUpdate()
         val running = MicService.running
         toggle.setText(if (running) R.string.stop else R.string.connect)
         mode.isEnabled = !running
@@ -303,13 +359,27 @@ class MainActivity : Activity() {
             st.message
         }
         setLevel(st.levelDb)
-        mute.setText(if (st.muted) R.string.unmute else R.string.mute)
+        showMute(st.muted)
 
         // El diálogo solo si hay que responder; si el celular ya verificó al PC
         // por QR, el código aparece en el texto para compararlo en el PC.
         val sas = if (st.sasNeedsAnswer) st.sas else null
         if (sas != null && sas != dialogSas) showPairing(st.serverName, sas)
         if (sas == null) dismissPairing()
+    }
+
+    private fun showMute(muted: Boolean) {
+        if (muted == shownMuted) return
+        shownMuted = muted
+        mute.setText(if (muted) R.string.unmute else R.string.mute)
+        mute.backgroundTintList = ColorStateList.valueOf(if (muted) getColor(R.color.muted) else buttonColor())
+        mute.setTextColor(if (muted) Color.WHITE else toggle.currentTextColor)
+    }
+
+    /** Color normal de los botones en este tema (claro u oscuro). */
+    private fun buttonColor(): Int {
+        val a = obtainStyledAttributes(intArrayOf(android.R.attr.colorButtonNormal))
+        return a.getColor(0, Color.LTGRAY).also { a.recycle() }
     }
 
     private fun setLevel(db: Double) {

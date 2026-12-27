@@ -25,10 +25,18 @@ mdns-sd = "0.23"
 if-addrs = "0.16"
 qrcode = { version = "0.15", default-features = false }
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit"] }
+# Atajo global en Windows y X11.
+global-hotkey = "0.11"
+# Buscar versiones nuevas en GitHub. Con `ring` porque aws-lc complica compilar para Windows.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Atajo global en Wayland: lo registra el escritorio (portal GlobalShortcuts).
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "global_shortcuts"] }
+futures-util = { version = "0.3", default-features = false }
 # v0_3_49 habilita `Buffer::requested()` (frames pedidos por el grafo). CachyOS trae PipeWire 1.x.
 pipewire = { version = "0.10", features = ["v0_3_49"] }
 

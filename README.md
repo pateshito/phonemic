@@ -4,8 +4,9 @@ Usa el micrófono de tu celular Android como micrófono real de tu PC con **Linu
 **Windows**. En Linux el PC crea un dispositivo de entrada **nativo de PipeWire**
 llamado **"PhoneMic"**, que aparece en Discord, Vesktop, OBS, navegadores, juegos y
 en el mezclador de KDE como cualquier otro micrófono. En Windows el audio sale por
-**VB-CABLE** (ver [por qué](#por-qué-windows-necesita-vb-cable)). No usa servidores
-externos: todo pasa en tu red local o por el cable USB.
+**VB-CABLE** (ver [por qué](#por-qué-windows-necesita-vb-cable)). El audio nunca
+sale de tu red local o del cable USB; lo único que se consulta en internet es si hay
+una [versión nueva](#versiones-nuevas) en GitHub.
 
 > **Estado del proyecto: en desarrollo (Fase 6 de 6).**
 > Funciona de punta a punta: la **app de Android** captura el micrófono y lo manda
@@ -240,8 +241,11 @@ Después toca **Conectar**. En Android 17 o superior la app pide el permiso de
 - **RTT**: ida y vuelta de red.
 - **Ganancia**: se aplica en vivo, de −20 a +20 dB.
 - **Silenciar**: manda silencio sin cortar la conexión. Está en la app, en su
-  notificación y en la ventana del PC. Son independientes: si silencias en los dos
-  lados, hay que reactivar en los dos.
+  notificación, en la ventana del PC y en una [tecla](#silenciar-con-una-tecla). Van
+  sincronizados: silencias en un lado y reactivas en el otro. Al conectar, si alguno
+  estaba silenciado quedan silenciados los dos. (Hace falta la 0.5.0 o posterior en
+  ambos; con una versión anterior en un lado son independientes y hay que reactivar
+  en los dos.)
 - **Reducción de ruido y eco del celular**: usa el procesamiento de voz del propio
   teléfono (preset `VOICE_COMMUNICATION`). Desactívalo para audio sin procesar
   (música, instrumentos).
@@ -251,6 +255,25 @@ Después toca **Conectar**. En Android 17 o superior la app pide el permiso de
 
 La transmisión sigue con la pantalla apagada: corre como **servicio en primer
 plano** con su notificación, desde la cual también se puede silenciar o detener.
+La app también funciona en **horizontal**, si el celular tiene activada la rotación.
+
+### Silenciar con una tecla
+
+En la ventana del PC, debajo del botón **Silenciar**, toca **Elegir tecla**. Funciona
+aunque estés en un juego o en otra ventana.
+
+- **Windows y Linux con X11**: pulsa la tecla o combinación que quieras. Las teclas de
+  escribir necesitan Ctrl o Alt (por ejemplo `Ctrl+Alt+M`); de F1 a F24 van solas.
+- **Linux con Wayland**: la tecla la administra el escritorio (KDE Plasma, GNOME 48 o
+  posterior), que propone `Ctrl+Alt+M`. Se cambia desde los atajos del sistema.
+
+### Versiones nuevas
+
+El programa del PC y la app preguntan a GitHub si hay una versión nueva al abrirse y
+cada hora (la app, mientras está en pantalla). Si la hay, muestran un aviso con el
+enlace. No descargan ni instalan nada solos, y no mandan ningún dato tuyo: es la
+misma consulta pública que hace un navegador al ver
+[Releases](https://github.com/pateshito/phonemic/releases).
 
 ---
 
@@ -406,7 +429,7 @@ Más detalle en los logs con `RUST_LOG=debug`.
 |---|---|
 | `~/.config/phonemic/identity.json` | Clave permanente de este PC (permisos 0600) |
 | `~/.config/phonemic/trusted.json` | Celulares emparejados. Borra una entrada para "olvidar" un dispositivo |
-| `~/.config/phonemic/settings.json` | Preferencias de la ventana (ganancia) |
+| `~/.config/phonemic/settings.json` | Preferencias de la ventana (ganancia, tecla para silenciar) |
 | `~/.config/phonemic/test-client/` | Identidad y confianza del cliente de prueba |
 
 En Windows están en `%APPDATA%\PhoneMic` y el programa en
@@ -609,7 +632,8 @@ adb logcat -s PhoneMic
   La primera vez ambos lados muestran el **mismo código de 6 dígitos** y el usuario
   confirma que coincide; después el dispositivo queda como de confianza. Todo el
   tráfico va cifrado y autenticado, con protección contra repeticiones.
-- **Sin telemetría**, sin cuentas, sin servidores externos.
+- **Sin telemetría** ni cuentas. La única conexión fuera de tu red es la consulta de
+  [versiones nuevas](#versiones-nuevas) a GitHub.
 
 Las decisiones técnicas y los cambios respecto al diseño original están en
 [docs/PLAN.md](docs/PLAN.md).

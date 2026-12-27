@@ -31,6 +31,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant as TokioInstant, interval, sleep, sleep_until, timeout};
 
 use crate::channel::{ControlChannel, FrameReader, FrameSender, Incoming, finish_writer, frame_bytes, handshake, lock, spawn_writer};
+use crate::mute::MuteSwitch;
 use crate::pairing::{PairingOutcome, PairingPrompt, negotiate};
 use crate::server::ReceiverStats;
 use crate::{HANDSHAKE_TIMEOUT, IDLE_TIMEOUT, KEEPALIVE_INTERVAL, NetError, SETUP_TIMEOUT, micros_since, session_id_from_hash};
@@ -80,7 +81,7 @@ pub struct SenderShared {
     generation: AtomicU64,
     gain_bits: AtomicU32,
     peak_bits: AtomicU32,
-    muted: AtomicBool,
+    mute: MuteSwitch,
     loss_pct: AtomicU8,
     sent: AtomicU64,
 }
@@ -134,11 +135,11 @@ impl SenderShared {
     /// Silencia el micrófono: se siguen mandando paquetes, pero con silencio, así
     /// la sesión no se corta y al reactivar el audio vuelve al instante.
     pub fn set_muted(&self, muted: bool) {
-        self.muted.store(muted, Ordering::Relaxed);
+        self.mute.set(muted);
     }
 
     pub fn is_muted(&self) -> bool {
-        self.muted.load(Ordering::Relaxed)
+        self.mute.is_muted()
     }
 
     /// Pico desde la última lectura (para el VU del celular).
@@ -340,6 +341,9 @@ async fn session(
         let mut ping = interval(KEEPALIVE_INTERVAL);
         let mut nonce = 0u32;
         let mut rtt_ms = 0.0;
+        let mut mute_changes = shared.mute.subscribe();
+        // Pasa a `true` con el primer `SetMuted` del PC (uno viejo no manda ninguno).
+        let mut mute_sync = false;
         let mut deadline = TokioInstant::now() + IDLE_TIMEOUT;
         loop {
             tokio::select! {
@@ -371,8 +375,22 @@ async fn session(
                             }
                         }
                         Incoming::Control(ControlMessage::SetGain { db }) => shared.set_gain_db(db),
+                        Incoming::Control(ControlMessage::SetMuted { muted }) => {
+                            if !mute_sync && shared.is_muted() && !muted {
+                                // Al empezar gana el que estaba silenciado.
+                                ch.send(&ControlMessage::SetMuted { muted: true })?;
+                            } else {
+                                shared.mute.apply_remote(muted);
+                            }
+                            mute_sync = true;
+                        }
                         Incoming::Control(ControlMessage::Bye(reason)) => return Ok(reason),
                         other => debug!("ignorado: {other:?}"),
+                    }
+                }
+                Ok(()) = mute_changes.changed() => {
+                    if mute_sync {
+                        ch.send(&ControlMessage::SetMuted { muted: shared.is_muted() })?;
                     }
                 }
                 _ = sleep_until(deadline) => return Err(NetError::Timeout("sin respuesta del PC")),

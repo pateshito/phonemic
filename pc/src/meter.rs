@@ -3,7 +3,10 @@
 //! Todo es atómico y sin bloqueos para que el hilo de tiempo real de PipeWire
 //! pueda actualizarlo sin asignar memoria ni tomar mutex.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
+use phonemic_net::MuteSwitch;
 
 /// Estadísticas del stream, escritas por el callback y leídas por la UI/log.
 #[derive(Debug)]
@@ -11,7 +14,8 @@ pub struct StreamStats {
     /// Ganancia lineal que aplica el callback, como bits de `f32` (la UI la cambia en vivo).
     gain_bits: AtomicU32,
     /// Silenciado: sale silencio, pero la sesión y el micrófono virtual siguen vivos.
-    muted: AtomicBool,
+    /// Compartido con la red, que lo mantiene igual al del celular.
+    pub mute: Arc<MuteSwitch>,
     /// Pico desde la última lectura, como bits de `f32` (lineal, 0.0–1.0+).
     peak_bits: AtomicU32,
     /// Muestras rellenadas con silencio porque el ring buffer estaba vacío.
@@ -26,7 +30,7 @@ impl Default for StreamStats {
     fn default() -> Self {
         Self {
             gain_bits: AtomicU32::new(1f32.to_bits()),
-            muted: AtomicBool::new(false),
+            mute: Arc::default(),
             peak_bits: AtomicU32::new(0),
             underrun_samples: AtomicU64::new(0),
             delivered_samples: AtomicU64::new(0),
@@ -47,16 +51,21 @@ impl StreamStats {
 
     #[inline]
     pub fn is_muted(&self) -> bool {
-        self.muted.load(Ordering::Relaxed)
+        self.mute.is_muted()
     }
 
     /// Silencia sin tocar la ganancia elegida: al reactivar vuelve a la misma.
     pub fn set_muted(&self, muted: bool) {
-        self.muted.store(muted, Ordering::Relaxed);
+        self.mute.set(muted);
     }
 
     pub fn set_gain(&self, linear: f32) {
         self.gain_bits.store(linear.max(0.0).to_bits(), Ordering::Relaxed);
+    }
+
+    /// Alterna y devuelve el estado nuevo.
+    pub fn toggle_muted(&self) -> bool {
+        self.mute.toggle()
     }
 
     /// Registra un bloque procesado. Seguro para tiempo real.
@@ -154,6 +163,8 @@ mod tests {
         assert_eq!(s.gain(), 0.0, "mover la ganancia no reactiva el micrófono");
         s.set_muted(false);
         assert_eq!(s.gain(), 2.0);
+        assert!(s.toggle_muted() && s.is_muted());
+        assert!(!s.toggle_muted() && !s.is_muted());
     }
 
     #[test]

@@ -16,10 +16,12 @@ use serde::{Deserialize, Serialize};
 use crate::adb::{UsbSnapshot, UsbState};
 use crate::discovery;
 use crate::engine::{Engine, EngineConfig, describe_stream};
+use crate::hotkey::{self, HotkeyStatus, Hotkeys};
 use crate::meter::{StreamStats, db_to_gain, to_dbfs};
 use crate::output::{self, Output, OutputStatus};
 use crate::paths;
 use crate::receiver::{RING_CAPACITY, RxStatus};
+use crate::update::{self, SharedUpdate};
 
 const GREEN: Color32 = Color32::from_rgb(0x2A, 0xA8, 0x7A);
 const AMBER: Color32 = Color32::from_rgb(0xE0, 0xA0, 0x30);
@@ -33,11 +35,15 @@ const REPO_URL: &str = "https://github.com/pateshito/phonemic";
 #[serde(default)]
 struct Settings {
     gain_db: f32,
+    /// Tecla para silenciar elegida en la ventana (Windows y X11), p. ej. "Ctrl+Alt+M".
+    mute_hotkey: Option<String>,
+    /// Wayland: usar el atajo del escritorio (él recuerda la tecla).
+    system_hotkey: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { gain_db: 0.0 }
+        Self { gain_db: 0.0, mute_hotkey: None, system_hotkey: false }
     }
 }
 
@@ -109,6 +115,17 @@ pub struct PhoneMicApp {
     show_code: Option<(String, String, Instant)>,
     activity: Vec<Activity>,
 
+    update: Option<SharedUpdate>,
+    /// Versión cuyo aviso se cerró (vuelve a salir al abrir PhoneMic otra vez).
+    dismissed_update: Option<String>,
+
+    hotkeys: Option<Hotkeys>,
+    /// Esperando a que el usuario pulse la combinación nueva.
+    capturing: bool,
+    hotkey_error: Option<String>,
+    /// Lo último que se puso en el título de la ventana.
+    title_muted: bool,
+
     level_db: f32,
     status: RxStatus,
     usb: UsbSnapshot,
@@ -143,6 +160,12 @@ impl PhoneMicApp {
             pairing: None,
             show_code: None,
             activity: Vec::new(),
+            update: None,
+            dismissed_update: None,
+            hotkeys: None,
+            capturing: false,
+            hotkey_error: None,
+            title_muted: false,
             level_db: -96.0,
             status: RxStatus::default(),
             usb: UsbSnapshot::default(),
@@ -157,6 +180,10 @@ impl PhoneMicApp {
         };
         if app.screen == Screen::Main {
             app.start(&cc.egui_ctx);
+        }
+        if app.screen != Screen::Uninstall {
+            let repaint = cc.egui_ctx.clone();
+            app.update = Some(update::spawn_checker(move || repaint.request_repaint()));
         }
         app
     }
@@ -191,9 +218,28 @@ impl PhoneMicApp {
                     _output: out,
                 });
                 self.start_error = None;
+                self.start_hotkeys(ctx);
             }
             Err(e) => self.start_error = Some(format!("{e:#}")),
         }
+    }
+
+    fn start_hotkeys(&mut self, ctx: &egui::Context) {
+        let (stats, repaint) = (self.stats.clone(), ctx.clone());
+        let mut hotkeys = Hotkeys::new(Arc::new(move || {
+            log::info!("{} con la tecla", if stats.toggle_muted() { "silenciado" } else { "micrófono reactivado" });
+            repaint.request_repaint();
+        }));
+        if hotkeys.system_managed() {
+            if self.settings.system_hotkey {
+                hotkeys.enable_system();
+            }
+        } else if let Some(key) = &self.settings.mute_hotkey
+            && let Err(e) = hotkeys.set_local(Some(key))
+        {
+            self.hotkey_error = Some(format!("No se pudo usar {key}: {e}"));
+        }
+        self.hotkeys = Some(hotkeys);
     }
 
     fn log(&mut self, text: impl Into<String>) {
@@ -237,7 +283,7 @@ impl PhoneMicApp {
                     let why = friendly_reason(&reason);
                     self.log(format!("{name} se desconectó{why}"));
                 }
-                ServerEvent::Listening { .. } | ServerEvent::Connecting { .. } => {}
+                ServerEvent::Listening { .. } | ServerEvent::Connecting { .. } | ServerEvent::Muted { .. } => {}
             }
         }
         // El celular canceló o se cortó mientras se mostraba la pregunta.
@@ -278,6 +324,17 @@ impl PhoneMicApp {
 }
 
 impl eframe::App for PhoneMicApp {
+    /// Corre también con la ventana minimizada: el título (barra de tareas) dice si
+    /// la tecla global silenció.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let muted = self.stats.is_muted();
+        if muted != self.title_muted {
+            self.title_muted = muted;
+            let title = if muted { "PhoneMic (silenciado)" } else { "PhoneMic" };
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.into()));
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll_events();
@@ -309,6 +366,7 @@ impl PhoneMicApp {
         });
         ui.add_space(2.0);
 
+        self.update_card(ui);
         if let Some(err) = self.start_error.clone() {
             self.error_box(ui, &err);
             return;
@@ -332,6 +390,32 @@ impl PhoneMicApp {
                 }
             });
         }
+    }
+
+    fn update_card(&mut self, ui: &mut egui::Ui) {
+        let Some(u) = self.update.as_ref().and_then(|u| u.lock().unwrap_or_else(|e| e.into_inner()).clone()) else {
+            return;
+        };
+        if self.dismissed_update.as_ref() == Some(&u.version) {
+            return;
+        }
+        card(ui, |ui| {
+            ui.label(RichText::new(format!("Hay una versión nueva: {}", u.version)).strong().color(GREEN));
+            ui.label(if cfg!(windows) {
+                "Descárgala, cierra PhoneMic y ábrela para actualizar."
+            } else {
+                "Para actualizar: git pull y ./install.sh en la carpeta de PhoneMic."
+            });
+            ui.horizontal(|ui| {
+                if ui.button(if cfg!(windows) { "Descargar" } else { "Ver novedades" }).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(&u.url));
+                }
+                if ui.button("Ahora no").clicked() {
+                    self.dismissed_update = Some(u.version.clone());
+                }
+            });
+        });
+        ui.add_space(6.0);
     }
 
     fn error_box(&self, ui: &mut egui::Ui, err: &str) {
@@ -384,15 +468,16 @@ impl PhoneMicApp {
             let (label, hint) = if muted {
                 ("Activar micrófono", "Tus apps vuelven a recibir el audio")
             } else {
-                ("Silenciar", "Tus apps reciben silencio; el celular sigue conectado")
+                ("Silenciar", "Tus apps reciben silencio; el celular sigue conectado y también se ve silenciado")
             };
             let mut button = egui::Button::new(RichText::new(label).size(15.0).strong());
             if muted {
                 button = button.fill(RED);
             }
             if ui.add_sized([ui.available_width(), 32.0], button).on_hover_text(hint).clicked() {
-                self.stats.set_muted(!muted);
+                self.stats.toggle_muted();
             }
+            self.hotkey_row(ui);
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.label("Nivel");
@@ -435,6 +520,102 @@ impl PhoneMicApp {
                 });
             }
         });
+    }
+
+    /// Tecla global para silenciar: cuál es y cómo cambiarla.
+    fn hotkey_row(&mut self, ui: &mut egui::Ui) {
+        let Some(hotkeys) = &mut self.hotkeys else { return };
+        let system = hotkeys.system_managed();
+        let status = hotkeys.status();
+
+        if self.capturing {
+            let pressed = ui.input(hotkey::pressed_combination);
+            if let Some((key, physical, mods)) = pressed {
+                if key == egui::Key::Escape {
+                    self.capturing = false;
+                } else {
+                    match hotkey::accelerator(key, physical, mods) {
+                        Ok(accel) => {
+                            self.capturing = false;
+                            match hotkeys.set_local(Some(&accel)) {
+                                Ok(()) => {
+                                    self.hotkey_error = None;
+                                    self.settings.mute_hotkey = Some(accel);
+                                    self.settings.save();
+                                }
+                                Err(e) => self.hotkey_error = Some(format!("No se pudo usar {accel}: {e}")),
+                            }
+                        }
+                        Err(e) => self.hotkey_error = Some(e.into()),
+                    }
+                }
+            }
+        }
+
+        let (mut change, mut remove) = (false, false);
+        ui.horizontal_wrapped(|ui| {
+            if self.capturing {
+                ui.label(RichText::new("Pulsa la tecla o combinación…").strong().color(AMBER));
+                if ui.small_button("Cancelar").clicked() {
+                    self.capturing = false;
+                }
+                return;
+            }
+            match &status {
+                HotkeyStatus::Off | HotkeyStatus::Error(_) => {
+                    ui.label("Tecla para silenciar: ninguna");
+                    change = ui
+                        .small_button("Elegir tecla")
+                        .on_hover_text("Funciona aunque estés en un juego o en otra ventana")
+                        .clicked();
+                }
+                HotkeyStatus::Waiting => {
+                    ui.label(RichText::new("Elige la tecla en el diálogo del sistema…").color(AMBER));
+                }
+                HotkeyStatus::Active(key) => {
+                    ui.label("Tecla para silenciar:");
+                    ui.label(RichText::new(key).strong());
+                    change = ui.small_button("Cambiar").clicked();
+                    remove = ui.small_button("Quitar").clicked();
+                }
+                HotkeyStatus::Unassigned => {
+                    ui.label(RichText::new("El atajo no tiene ninguna tecla asignada.").color(AMBER));
+                    change = ui.small_button("Asignar").clicked();
+                    remove = ui.small_button("Quitar").clicked();
+                }
+            }
+        });
+        if change {
+            self.hotkey_error = None;
+            if !system {
+                self.capturing = true;
+            } else {
+                match status {
+                    HotkeyStatus::Active(_) | HotkeyStatus::Unassigned => hotkeys.configure_system(),
+                    _ => hotkeys.enable_system(),
+                }
+                self.settings.system_hotkey = true;
+                self.settings.save();
+            }
+        }
+        if remove {
+            self.hotkey_error = None;
+            if system {
+                hotkeys.disable_system();
+                self.settings.system_hotkey = false;
+            } else {
+                let _ = hotkeys.set_local(None);
+                self.settings.mute_hotkey = None;
+            }
+            self.settings.save();
+        }
+        let error = match &status {
+            HotkeyStatus::Error(e) => Some(e),
+            _ => self.hotkey_error.as_ref(),
+        };
+        if let Some(e) = error {
+            ui.label(RichText::new(e).small().color(RED));
+        }
     }
 
     fn output_card(&mut self, ui: &mut egui::Ui, out_status: &OutputStatus) {
@@ -882,5 +1063,6 @@ mod tests {
         assert_eq!(s.gain_db, 0.0);
         let s: Settings = serde_json::from_str(r#"{"gain_db": 6.0}"#).unwrap();
         assert_eq!(s.gain_db, 6.0);
+        assert_eq!(s.mute_hotkey, None, "un settings.json anterior sigue sirviendo");
     }
 }

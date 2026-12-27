@@ -40,5 +40,8 @@
     <string name="notif_connecting">Conectando con el PC…</string>
     <string name="notif_streaming">Transmitiendo a %1$s</string>
     <string name="notif_muted">Silenciado · conectado a %1$s</string>
+    <string name="update_found">Hay una versión nueva: %1$s</string>
+    <string name="update_get">Descargar</string>
+    <string name="update_later">Ahora no</string>
     <string name="notif_pairing">Confirma el código %1$s en la app</string>
 </resources>

@@ -20,6 +20,7 @@
 //!   Ping                                    ─▶ ◀─ Pong          (cada 1 s)
 //!                                           ◀─ ReceiverReport  (cada 1 s)
 //!                                           ◀─ RequestConfig   (cambios desde la UI del PC)
+//!   SetMuted                                ─▶ ◀─               (al silenciar)
 //!   Bye                                     ─▶ (o ◀─)
 //! ```
 
@@ -173,6 +174,13 @@ pub enum ControlMessage {
         db: f32,
     },
     Bye(ByeReason),
+    /// En los dos sentidos: el usuario silenció o reactivó el micrófono. El PC lo manda
+    /// también al empezar, y solo a apps ≥ 0.5 (una anterior no podría leerlo); el
+    /// celular, solo si antes recibió uno. Va al final para no cambiar los números
+    /// de los demás mensajes.
+    SetMuted {
+        muted: bool,
+    },
 }
 
 impl ControlMessage {
@@ -224,6 +232,7 @@ mod tests {
             },
             ControlMessage::SetGain { db: -3.5 },
             ControlMessage::Bye(ByeReason::UserStopped),
+            ControlMessage::SetMuted { muted: true },
         ]
     }
 
@@ -232,6 +241,15 @@ mod tests {
         for msg in all_messages() {
             let bytes = msg.to_bytes();
             assert_eq!(ControlMessage::from_bytes(&bytes).unwrap(), msg);
+        }
+    }
+
+    /// Las versiones publicadas identifican cada mensaje por su posición: no se
+    /// pueden reordenar ni insertar en el medio.
+    #[test]
+    fn message_numbers_are_stable() {
+        for (i, msg) in all_messages().iter().enumerate() {
+            assert_eq!(usize::from(msg.to_bytes()[0]), i, "{msg:?}");
         }
     }
 

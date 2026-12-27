@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mismo rojo que la ventana del PC cuando está silenciado. -->
+    <color name="muted">#D9534F</color>
+</resources>

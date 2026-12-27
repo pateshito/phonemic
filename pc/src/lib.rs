@@ -6,12 +6,14 @@ pub mod capture;
 pub mod discovery;
 pub mod engine;
 pub mod gui;
+pub mod hotkey;
 pub mod meter;
 pub mod output;
 pub mod paths;
 pub mod receiver;
 pub mod terminal;
 pub mod tone;
+pub mod update;
 #[cfg(target_os = "linux")]
 pub mod virtual_mic;
 #[cfg(windows)]
