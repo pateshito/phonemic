@@ -25,7 +25,9 @@ git clone https://github.com/pateshito/phonemic.git && cd phonemic && ./install.
 ```
 
 Instala lo que falte (pide tu contraseña para eso), compila y deja **PhoneMic** en el
-menú de aplicaciones. Para quitarlo: `./install.sh --uninstall`.
+menú de aplicaciones. Compilar usa más de 1 GB de disco, que se borra solo al terminar;
+por eso cada actualización vuelve a tardar unos minutos. Para quitarlo:
+`./install.sh --uninstall`.
 
 **Windows 10/11:** baja `PhoneMic-x.y.z-windows.exe` de
 [Releases](https://github.com/pateshito/phonemic/releases) y ábrelo. La primera vez

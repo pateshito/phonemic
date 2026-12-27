@@ -126,9 +126,12 @@ fi
 ok "$(rustc --version)"
 
 # ---------------------------------------------------------------- compilar
-step "Compilando PhoneMic (la primera vez tarda unos minutos)"
-cargo build --release --locked -p phonemic --manifest-path "$SRC/Cargo.toml"
-BIN="$SRC/target/release/phonemic"
+# En una carpeta propia, para borrarla después (más de 1 GB) sin tocar lo que haya
+# compilado en target/ quien programe. Si algo falla se conserva: al reintentar, sigue.
+BUILD="$SRC/target/install"
+step "Compilando PhoneMic (tarda unos minutos)"
+cargo build --release --locked -p phonemic --manifest-path "$SRC/Cargo.toml" --target-dir "$BUILD"
+BIN="$BUILD/release/phonemic"
 [[ -x "$BIN" ]] || die "No se generó $BIN"
 
 # ---------------------------------------------------------------- instalar
@@ -155,6 +158,20 @@ EOF
 refresh_menus
 ok "PhoneMic está en el menú de aplicaciones (y como 'phonemic' en la terminal)"
 [[ ":$PATH:" == *":$BIN_DIR:"* ]] || warn "$BIN_DIR no está en tu PATH: desde la terminal usa $BIN_DIR/phonemic"
+
+freed=$(du -sh "$BUILD" | cut -f1)
+rm -rf "$BUILD"
+ok "Borré los archivos temporales de la compilación ($freed)"
+# Hasta la 0.5.0 este instalador compilaba en target/release y lo dejaba ahí.
+if [[ -d "$SRC/target/release" ]]; then
+    old=$(du -sh "$SRC/target" | cut -f1)
+    if [[ $YES == 0 ]] && ask "Quedan $old de compilaciones anteriores en $SRC/target. ¿Los borro?"; then
+        rm -rf "$SRC/target"
+        ok "Borrados"
+    else
+        warn "Quedan $old en $SRC/target; puedes borrar esa carpeta cuando quieras."
+    fi
+fi
 
 # ---------------------------------------------------------------- extras
 step "Opcional"
