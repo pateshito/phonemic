@@ -4,6 +4,7 @@
 #   ./install.sh               # instala o actualiza (solo para tu usuario, en ~/.local)
 #   ./install.sh --uninstall   # lo quita (los celulares emparejados se conservan)
 #   ./install.sh --yes         # responde "sí" a todo (sin preguntas)
+#   ./install.sh --update      # lo usa el botón "Actualizar": no pregunta ni cierra PhoneMic
 #
 # Si falta algo (Rust, PipeWire para compilar, clang…), lo instala con el gestor de
 # paquetes de tu distribución (Arch/CachyOS/Manjaro, Debian/Ubuntu/Mint, Fedora, openSUSE),
@@ -20,11 +21,13 @@ AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/phonemic.desktop"
 
 YES=0
 UNINSTALL=0
+UPDATE=0
 for a in "$@"; do
     case "$a" in
         --uninstall) UNINSTALL=1 ;;
         -y|--yes) YES=1 ;;
-        -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+        --update) UPDATE=1 ;;
+        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
         *) echo "opción desconocida: $a" >&2; exit 2 ;;
     esac
 done
@@ -36,6 +39,7 @@ warn() { echo "${yellow}!${reset} $*"; }
 die()  { echo "${red}✖ $*${reset}" >&2; exit 1; }
 ask() { # ask "pregunta" [s|n por defecto]
     local def="${2:-s}" ans
+    [[ $UPDATE == 1 ]] && return 1 # sin nadie que responda (ni que escriba la contraseña)
     if [[ $YES == 1 ]]; then [[ $def == s ]]; return; fi
     if [[ $def == s ]]; then read -r -p "$1 [S/n] " ans || true; [[ -z $ans || $ans =~ ^[sSyY] ]]
     else read -r -p "$1 [s/N] " ans || true; [[ $ans =~ ^[sSyY] ]]; fi
@@ -136,7 +140,7 @@ BIN="$BUILD/release/phonemic"
 
 # ---------------------------------------------------------------- instalar
 step "Instalando en tu usuario"
-pkill -x phonemic 2>/dev/null && { warn "Cerré el PhoneMic que estaba abierto."; sleep 1; } || true
+[[ $UPDATE == 0 ]] && pkill -x phonemic 2>/dev/null && { warn "Cerré el PhoneMic que estaba abierto."; sleep 1; } || true
 install -Dm755 "$BIN" "$BIN_DIR/phonemic"
 install -Dm644 "$SRC/assets/phonemic.svg" "$ICON_DIR/scalable/apps/phonemic.svg"
 install -Dm644 "$SRC/assets/phonemic-256.png" "$ICON_DIR/256x256/apps/phonemic.png"
@@ -172,6 +176,8 @@ if [[ -d "$SRC/target/release" ]]; then
         warn "Quedan $old en $SRC/target; puedes borrar esa carpeta cuando quieras."
     fi
 fi
+
+if [[ $UPDATE == 1 ]]; then ok "Actualizado"; exit 0; fi
 
 # ---------------------------------------------------------------- extras
 step "Opcional"

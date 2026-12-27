@@ -27,6 +27,28 @@ pub fn installed_exe() -> PathBuf {
     install_dir().join(EXE_NAME)
 }
 
+/// La versión anterior, apartada al actualizar con PhoneMic abierto.
+fn old_exe() -> PathBuf {
+    install_dir().join("PhoneMic-anterior.exe")
+}
+
+/// Borra la versión anterior al abrir la nueva. Puede tardar en terminar de cerrarse:
+/// se insiste unos segundos en otro hilo.
+pub fn remove_old() {
+    let old = old_exe();
+    if !old.is_file() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for _ in 0..20 {
+            if std::fs::remove_file(&old).is_ok() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+    });
+}
+
 fn start_menu_link() -> PathBuf {
     env_dir("APPDATA").join(r"Microsoft\Windows\Start Menu\Programs\PhoneMic.lnk")
 }
@@ -66,12 +88,24 @@ pub fn install(desktop_shortcut: bool) -> Result<PathBuf> {
     let dir = install_dir();
     std::fs::create_dir_all(&dir).with_context(|| format!("no se pudo crear {}", dir.display()))?;
     let exe = installed_exe();
-    std::fs::copy(&src, &exe).with_context(|| {
-        format!(
-            "no se pudo copiar a {} (si PhoneMic está abierto, ciérralo y vuelve a intentar)",
-            exe.display()
-        )
-    })?;
+    // Windows no deja sobrescribir un programa abierto, pero sí cambiarle el nombre.
+    let old = old_exe();
+    let itself = same_path(&src, &exe); // nada que copiar: solo rehacer accesos y registro
+    let moved = !itself && {
+        let _ = std::fs::remove_file(&old);
+        exe.is_file() && std::fs::rename(&exe, &old).is_ok()
+    };
+    if !itself && let Err(e) = std::fs::copy(&src, &exe) {
+        if moved {
+            let _ = std::fs::rename(&old, &exe);
+        }
+        return Err(e).with_context(|| {
+            format!(
+                "no se pudo copiar a {} (si PhoneMic está abierto, ciérralo y vuelve a intentar)",
+                exe.display()
+            )
+        });
+    }
 
     make_link(&exe, &start_menu_link()).context("no se pudo crear el acceso del menú Inicio")?;
     if desktop_shortcut {

@@ -19,8 +19,8 @@ android {
         applicationId = "dev.phonemic"
         minSdk = 26 // AAudio
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
         ndk {
             // Las .so las compila build-android.sh con cargo; Gradle solo las empaqueta.
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
@@ -54,4 +54,9 @@ android {
     packaging {
         jniLibs.useLegacyPackaging = false
     }
+}
+
+dependencies {
+    // Lee el QR del PC en el propio celular (Java puro, sin servicios de Google).
+    implementation("com.google.zxing:core:3.6.0")
 }

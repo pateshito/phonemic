@@ -10,7 +10,7 @@ import kotlin.concurrent.thread
 import org.json.JSONArray
 
 /** Una versión de la app más nueva que la instalada. */
-data class AppUpdate(val version: String, val url: String)
+data class AppUpdate(val version: String, val page: String)
 
 /**
  * Pregunta a GitHub si hay una versión nueva: al abrir la app y cada hora mientras
@@ -21,7 +21,7 @@ object UpdateChecker {
     private const val TAG = "PhoneMic"
     // La lista, y no /latest, que ignora las versiones marcadas como prueba.
     private const val API = "https://api.github.com/repos/pateshito/phonemic/releases?per_page=10"
-    private const val DOWNLOADS = "https://github.com/pateshito/phonemic/releases/"
+    private const val RELEASES = "https://github.com/pateshito/phonemic/releases/tag/"
     const val EVERY_MS = 60 * 60 * 1000L
 
     private val main = Handler(Looper.getMainLooper())
@@ -81,11 +81,9 @@ object UpdateChecker {
             val assets = r.optJSONArray("assets") ?: continue
             for (k in 0 until assets.length()) {
                 val a = assets.getJSONObject(k)
-                val url = a.optString("browser_download_url")
-                // El .apk tiene que ser el de esa versión, y del repositorio.
-                if (a.optString("name") == "phonemic-$tag.apk" && url.startsWith(DOWNLOADS)) {
+                if (a.optString("name") == "phonemic-$tag.apk") {
                     best = version
-                    update = AppUpdate(tag, url)
+                    update = AppUpdate(tag, RELEASES + r.optString("tag_name"))
                 }
             }
         }

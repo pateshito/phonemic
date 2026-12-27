@@ -207,6 +207,20 @@ phonemic/
     el teclado, así que se usa el portal *GlobalShortcuts* y la tecla la administra el
     escritorio.
 44. **Aviso de versión nueva**: consulta a la API pública de GitHub al abrir y cada hora. Es
-    una excepción pedida a "nada de servidores externos": no manda datos y no descarga nada.
+    una excepción pedida a "nada de servidores externos": no manda datos y no descarga nada
+    por su cuenta (ver 45).
     Lee la lista de versiones y no `/latest`, que ignora las marcadas como prueba. Avisa
     solo si la versión trae el archivo de ese lado (`.exe` para el PC, `.apk` para la app).
+45. **Actualizar con un botón** (`pc/src/self_update.rs`). Windows: baja el `.exe`, comprueba
+    tamaño y SHA-256 con los que publica GitHub y lo corre con `--update`; el programa abierto
+    no se puede sobrescribir, pero sí renombrar. Linux: baja el código de la versión y corre
+    `install.sh --update`, porque un binario ya compilado depende de la glibc de cada
+    distribución. Se instala con PhoneMic abierto y al final se reinicia (`--restarted` espera
+    a que se libere el puerto). El SHA-256 llega del mismo GitHub que el archivo: protege de
+    descargas dañadas, no de que roben la cuenta.
+46. **Lector de QR en la app**: Camera2 y ZXing (Java puro), sin servicios de Google. El lector
+    de Google no abre enlaces `phonemic://` y los busca en internet. Lo escaneado en la app
+    conecta directamente; un enlace abierto desde fuera solo configura, porque podría venir de
+    una página web.
+47. **Aviso sonoro al silenciar** (`pc/src/cue.rs`): sale por la salida predeterminada, nunca por
+    el micrófono virtual. En Windows se evita VB-CABLE aunque sea la predeterminada.

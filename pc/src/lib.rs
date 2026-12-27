@@ -3,6 +3,7 @@
 pub mod adb;
 #[cfg(target_os = "linux")]
 pub mod capture;
+pub mod cue;
 pub mod discovery;
 pub mod engine;
 pub mod gui;
@@ -12,6 +13,7 @@ pub mod output;
 pub mod paths;
 pub mod receiver;
 pub mod terminal;
+pub mod self_update;
 pub mod tone;
 pub mod update;
 #[cfg(target_os = "linux")]

@@ -13,7 +13,12 @@
     <!-- Android 13+: para mostrar la notificación del servicio. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Solo para escanear el QR del PC; se pide al tocar ese botón. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -39,6 +44,12 @@
                 <data android:scheme="phonemic" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ScanActivity"
+            android:exported="false"
+            android:screenOrientation="fullUser"
+            android:theme="@style/Theme.PhoneMic" />
 
         <service
             android:name=".MicService"

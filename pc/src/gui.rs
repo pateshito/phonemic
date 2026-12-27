@@ -4,8 +4,9 @@
 //! En Windows, el mismo programa hace de instalador la primera vez (ver
 //! [`crate::win_install`]).
 
-use std::sync::Arc;
 use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use eframe::egui::{self, Color32, RichText, Sense, Vec2};
@@ -14,6 +15,7 @@ use phonemic_net::{PairingPrompt, ServerEvent};
 use serde::{Deserialize, Serialize};
 
 use crate::adb::{UsbSnapshot, UsbState};
+use crate::cue;
 use crate::discovery;
 use crate::engine::{Engine, EngineConfig, describe_stream};
 use crate::hotkey::{self, HotkeyStatus, Hotkeys};
@@ -21,6 +23,7 @@ use crate::meter::{StreamStats, db_to_gain, to_dbfs};
 use crate::output::{self, Output, OutputStatus};
 use crate::paths;
 use crate::receiver::{RING_CAPACITY, RxStatus};
+use crate::self_update::{self, Progress, SharedProgress};
 use crate::update::{self, SharedUpdate};
 
 const GREEN: Color32 = Color32::from_rgb(0x2A, 0xA8, 0x7A);
@@ -39,11 +42,13 @@ struct Settings {
     mute_hotkey: Option<String>,
     /// Wayland: usar el atajo del escritorio (él recuerda la tecla).
     system_hotkey: bool,
+    /// Sonido al silenciar y al reactivar.
+    mute_sound: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { gain_db: 0.0, mute_hotkey: None, system_hotkey: false }
+        Self { gain_db: 0.0, mute_hotkey: None, system_hotkey: false, mute_sound: true }
     }
 }
 
@@ -116,6 +121,9 @@ pub struct PhoneMicApp {
     activity: Vec<Activity>,
 
     update: Option<SharedUpdate>,
+    update_progress: SharedProgress,
+    /// Es la copia instalada, la única que sabe actualizarse sola.
+    can_update: bool,
     /// Versión cuyo aviso se cerró (vuelve a salir al abrir PhoneMic otra vez).
     dismissed_update: Option<String>,
 
@@ -123,6 +131,7 @@ pub struct PhoneMicApp {
     /// Esperando a que el usuario pulse la combinación nueva.
     capturing: bool,
     hotkey_error: Option<String>,
+    mute_sound: Arc<AtomicBool>,
     /// Lo último que se puso en el título de la ventana.
     title_muted: bool,
 
@@ -161,10 +170,13 @@ impl PhoneMicApp {
             show_code: None,
             activity: Vec::new(),
             update: None,
+            update_progress: Arc::new(Mutex::new(Progress::Idle)),
+            can_update: self_update::running_installed(),
             dismissed_update: None,
             hotkeys: None,
             capturing: false,
             hotkey_error: None,
+            mute_sound: Arc::default(),
             title_muted: false,
             level_db: -96.0,
             status: RxStatus::default(),
@@ -218,6 +230,8 @@ impl PhoneMicApp {
                     _output: out,
                 });
                 self.start_error = None;
+                self.mute_sound.store(self.settings.mute_sound, Ordering::Relaxed);
+                cue::spawn(&self.stats, self.mute_sound.clone());
                 self.start_hotkeys(ctx);
             }
             Err(e) => self.start_error = Some(format!("{e:#}")),
@@ -399,21 +413,71 @@ impl PhoneMicApp {
         if self.dismissed_update.as_ref() == Some(&u.version) {
             return;
         }
-        card(ui, |ui| {
-            ui.label(RichText::new(format!("Hay una versión nueva: {}", u.version)).strong().color(GREEN));
-            ui.label(if cfg!(windows) {
-                "Descárgala, cierra PhoneMic y ábrela para actualizar."
-            } else {
-                "Para actualizar: git pull y ./install.sh en la carpeta de PhoneMic."
-            });
-            ui.horizontal(|ui| {
-                if ui.button(if cfg!(windows) { "Descargar" } else { "Ver novedades" }).clicked() {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab(&u.url));
+        let progress = self.update_progress.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        card(ui, |ui| match &progress {
+            Progress::Idle | Progress::Failed(_) => {
+                ui.label(RichText::new(format!("Hay una versión nueva: {}", u.version)).strong().color(GREEN));
+                if let Progress::Failed(why) = &progress {
+                    ui.label(RichText::new(format!("No se pudo actualizar: {why}")).color(RED));
+                } else if self.can_update && !cfg!(windows) {
+                    ui.label(RichText::new("Se compila en tu PC: tarda unos minutos y puedes seguir usando PhoneMic.").color(GREY));
                 }
-                if ui.button("Ahora no").clicked() {
-                    self.dismissed_update = Some(u.version.clone());
+                ui.horizontal(|ui| {
+                    if self.can_update {
+                        let label = if progress == Progress::Idle { "Actualizar" } else { "Reintentar" };
+                        if ui.button(RichText::new(label).strong()).clicked() {
+                            self_update::start(u.clone(), self.update_progress.clone());
+                        }
+                    }
+                    if ui.button("Ver en GitHub").clicked() {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(&u.page));
+                    }
+                    if ui.button("Ahora no").clicked() {
+                        self.dismissed_update = Some(u.version.clone());
+                    }
+                });
+            }
+            Progress::Downloading(done) => {
+                ui.label(RichText::new(format!("Descargando PhoneMic {}…", u.version)).strong());
+                match done {
+                    Some(f) => ui.add(egui::ProgressBar::new(*f).show_percentage()),
+                    None => ui.spinner(),
+                };
+            }
+            Progress::Installing(since) => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new(format!("Instalando PhoneMic {}…", u.version)).strong());
+                });
+                if !cfg!(windows) {
+                    let secs = since.elapsed().as_secs();
+                    ui.label(
+                        RichText::new(format!(
+                            "Compilando ({}:{:02}). Tarda unos minutos; puedes seguir usando PhoneMic.",
+                            secs / 60,
+                            secs % 60
+                        ))
+                        .color(GREY),
+                    );
                 }
-            });
+            }
+            Progress::Ready => {
+                ui.label(RichText::new(format!("PhoneMic {} está instalado", u.version)).strong().color(GREEN));
+                ui.label("Reinicia para usarlo. El celular se vuelve a conectar solo.");
+                ui.horizontal(|ui| {
+                    if ui.button(RichText::new("Reiniciar ahora").strong()).clicked() {
+                        match self_update::relaunch() {
+                            Ok(()) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
+                            Err(e) => {
+                                *self.update_progress.lock().unwrap_or_else(|e| e.into_inner()) = Progress::Failed(format!("{e:#}"));
+                            }
+                        }
+                    }
+                    if ui.button("Después").clicked() {
+                        self.dismissed_update = Some(u.version.clone());
+                    }
+                });
+            }
         });
         ui.add_space(6.0);
     }
@@ -478,6 +542,13 @@ impl PhoneMicApp {
                 self.stats.toggle_muted();
             }
             self.hotkey_row(ui);
+            let sound = ui
+                .checkbox(&mut self.settings.mute_sound, "Sonido al silenciar y al reactivar")
+                .on_hover_text("Solo lo oyes tú: no sale por el micrófono");
+            if sound.changed() {
+                self.mute_sound.store(self.settings.mute_sound, Ordering::Relaxed);
+                self.settings.save();
+            }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.label("Nivel");
@@ -676,7 +747,7 @@ impl PhoneMicApp {
                     qr_widget(ui, qr, 150.0).on_hover_text(&qr.uri);
                 }
                 ui.vertical(|ui| {
-                    ui.label("Escanea el código con la cámara del celular, o en la app elige Wi-Fi y toca:");
+                    ui.label("En la app elige Wi-Fi y toca «Escanear QR del PC», o elige este PC en la lista:");
                     ui.label(RichText::new(&name).strong());
                     match self.ips.first() {
                         Some((_, ip)) => {

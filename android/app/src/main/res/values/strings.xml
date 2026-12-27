@@ -41,7 +41,13 @@
     <string name="notif_streaming">Transmitiendo a %1$s</string>
     <string name="notif_muted">Silenciado · conectado a %1$s</string>
     <string name="update_found">Hay una versión nueva: %1$s</string>
-    <string name="update_get">Descargar</string>
+    <string name="update_get">Ver en GitHub</string>
+    <string name="scan">Escanear QR del PC</string>
+    <string name="scan_help">Apunta al QR que muestra PhoneMic en el PC</string>
+    <string name="scan_cancel">Cancelar</string>
+    <string name="scan_other">Ese QR no es de PhoneMic: usa el de la ventana del PC</string>
+    <string name="scan_need_camera">Para escanear hace falta el permiso de cámara. Actívalo en los ajustes de la app, o vuelve y elige tu PC en la lista.</string>
+    <string name="scan_failed">No se pudo usar la cámara: %1$s</string>
     <string name="update_later">Ahora no</string>
     <string name="notif_pairing">Confirma el código %1$s en la app</string>
 </resources>

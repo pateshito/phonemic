@@ -51,6 +51,7 @@ class MainActivity : Activity() {
     private lateinit var foundLabel: TextView
     private lateinit var foundList: LinearLayout
     private lateinit var search: Button
+    private lateinit var scan: Button
     private lateinit var discovery: Discovery
     /** Para distinguir cuando el código cambia el campo de cuando lo edita el usuario. */
     private var settingServer = false
@@ -82,6 +83,11 @@ class MainActivity : Activity() {
         search = findViewById(R.id.search)
         discovery = Discovery(this, ::showFound)
         search.setOnClickListener { startDiscovery(askPermission = true) }
+        scan = findViewById(R.id.scan)
+        scan.setOnClickListener {
+            @Suppress("DEPRECATION") // la alternativa necesita AndroidX
+            startActivityForResult(Intent(this, ScanActivity::class.java), REQ_SCAN)
+        }
         val voice = findViewById<CheckBox>(R.id.voice_preset)
         val tone = findViewById<CheckBox>(R.id.test_tone)
 
@@ -134,7 +140,7 @@ class MainActivity : Activity() {
             getString(R.string.fingerprint, NativeBridge.fingerprint(filesDir.absolutePath))
         updateModeViews()
         findViewById<Button>(R.id.update_get).setOnClickListener {
-            UpdateChecker.found?.let { openUrl(it.url) }
+            UpdateChecker.found?.let { openUrl(it.page) }
         }
         findViewById<Button>(R.id.update_later).setOnClickListener {
             UpdateChecker.dismissed = UpdateChecker.found?.version
@@ -210,21 +216,36 @@ class MainActivity : Activity() {
         val uri: Uri = intent?.data ?: return
         if (uri.scheme != "phonemic") return
         intent.data = null // que no se vuelva a aplicar al rotar la pantalla
+        applyLink(uri)
+    }
+
+    /** Vuelve del lector de QR. */
+    @Deprecated("La alternativa necesita AndroidX")
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        super.onActivityResult(code, result, data)
+        val uri = data?.data ?: return
+        // Lo escaneó el usuario desde aquí: se conecta directamente. Con un enlace que
+        // abre otra app no, porque podría venir de una página web.
+        if (code == REQ_SCAN && result == RESULT_OK && applyLink(uri)) connect()
+    }
+
+    private fun applyLink(uri: Uri): Boolean {
         val host = uri.host
         val fp = uri.getQueryParameter("fp")
         if (host.isNullOrEmpty() || fp.isNullOrEmpty()) {
             Toast.makeText(this, R.string.qr_invalid, Toast.LENGTH_LONG).show()
-            return
+            return false
         }
         val port = if (uri.port > 0) uri.port else FoundPc.DEFAULT_PORT
         val name = uri.getQueryParameter("n") ?: host
         if (MicService.running) {
             // Cambiar de PC exige reconectar: antes se ignoraba y decía "Configurado".
             Toast.makeText(this, getString(R.string.qr_busy, name), Toast.LENGTH_LONG).show()
-            return
+            return false
         }
         choosePc(FoundPc(name, host, port, fp))
         Toast.makeText(this, getString(R.string.qr_configured, name), Toast.LENGTH_LONG).show()
+        return true
     }
 
     private fun choosePc(pc: FoundPc) {
@@ -271,6 +292,7 @@ class MainActivity : Activity() {
         val usb = settings.mode == "usb"
         usbHelp.visibility = if (usb) View.VISIBLE else View.GONE
         server.visibility = if (usb) View.GONE else View.VISIBLE
+        scan.visibility = if (usb) View.GONE else View.VISIBLE
         foundLabel.visibility = if (usb) View.GONE else View.VISIBLE
         foundList.visibility = if (usb) View.GONE else View.VISIBLE
         if (usb) search.visibility = View.GONE
@@ -334,6 +356,7 @@ class MainActivity : Activity() {
         mode.isEnabled = !running
         for (i in 0 until mode.childCount) mode.getChildAt(i).isEnabled = !running
         server.isEnabled = !running
+        scan.isEnabled = !running
         mute.visibility = if (running) View.VISIBLE else View.GONE
 
         if (!running) {
@@ -411,6 +434,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_PERMS = 1
         private const val REQ_SEARCH = 2
+        private const val REQ_SCAN = 3
         private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }
 }

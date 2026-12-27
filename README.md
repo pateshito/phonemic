@@ -222,9 +222,11 @@ Hay tres formas de decirle a la app dónde está el PC:
   abierto en la red. Toca el tuyo. Para que funcione, el firewall del PC tiene que
   dejar pasar mDNS (puerto **5353/udp**, ver
   [Solución de problemas](#el-celular-no-conecta-por-wi-fi-firewall)).
-- **Con el QR:** la ventana de PhoneMic muestra un código QR (en `--headless`, en la terminal).
-  Escanéalo con la cámara (o la app *Escáner* de Xiaomi) y abre el enlace: la app
-  queda configurada.
+- **Con el QR:** en la app toca **Escanear QR del PC** y apunta al código de la ventana de
+  PhoneMic (en `--headless`, el de la terminal). Se conecta solo. La cámara se usa solo ahí;
+  las imágenes no se guardan ni salen del celular.
+  También sirve la app *Escáner* de Xiaomi: abre el enlace y la app queda configurada. El
+  lector de Google no, porque busca el enlace en internet en vez de abrirlo.
 - **A mano:** escribe la IP que el receptor muestra debajo del QR
   (*"IP para escribir a mano"*).
 
@@ -269,13 +271,26 @@ aunque estés en un juego o en otra ventana.
 - **Linux con Wayland**: la tecla la administra el escritorio (KDE Plasma, GNOME 48 o
   posterior), que propone `Ctrl+Alt+M`. Se cambia desde los atajos del sistema.
 
+Al silenciar suenan dos notas que bajan y al reactivar dos que suben, silencies desde el
+PC, la tecla o el celular. Solo las oyes tú: van a tus parlantes o auriculares, no al
+micrófono. Se desactiva con la casilla **Sonido al silenciar y al reactivar**.
+
 ### Versiones nuevas
 
 El programa del PC y la app preguntan a GitHub si hay una versión nueva al abrirse y
-cada hora (la app, mientras está en pantalla). Si la hay, muestran un aviso con el
-enlace. No descargan ni instalan nada solos, y no mandan ningún dato tuyo: es la
-misma consulta pública que hace un navegador al ver
-[Releases](https://github.com/pateshito/phonemic/releases).
+cada hora (la app, mientras está en pantalla). No mandan ningún dato tuyo: es la misma
+consulta pública que hace un navegador al ver
+[Releases](https://github.com/pateshito/phonemic/releases). Si la hay, muestran un aviso:
+
+- **PC con Windows**: **Actualizar** baja el programa, comprueba que sea el publicado
+  (SHA-256) y lo instala. Al final toca **Reiniciar ahora**.
+- **PC con Linux**: **Actualizar** baja el código de esa versión y lo compila en segundo
+  plano (unos minutos y 2 GB de disco, que se liberan al terminar). Puedes seguir usando
+  PhoneMic mientras tanto.
+- **Celular**: abre la página de la versión en GitHub para bajar el `.apk`.
+
+Nada se descarga ni se instala sin que toques el botón. **Actualizar** solo aparece en la
+copia instalada; en una recién compilada está el enlace a GitHub.
 
 ---
 
@@ -431,7 +446,7 @@ Más detalle en los logs con `RUST_LOG=debug`.
 |---|---|
 | `~/.config/phonemic/identity.json` | Clave permanente de este PC (permisos 0600) |
 | `~/.config/phonemic/trusted.json` | Celulares emparejados. Borra una entrada para "olvidar" un dispositivo |
-| `~/.config/phonemic/settings.json` | Preferencias de la ventana (ganancia, tecla para silenciar) |
+| `~/.config/phonemic/settings.json` | Preferencias de la ventana (ganancia, tecla y sonido al silenciar) |
 | `~/.config/phonemic/test-client/` | Identidad y confianza del cliente de prueba |
 
 En Windows están en `%APPDATA%\PhoneMic` y el programa en
@@ -635,7 +650,7 @@ adb logcat -s PhoneMic
   confirma que coincide; después el dispositivo queda como de confianza. Todo el
   tráfico va cifrado y autenticado, con protección contra repeticiones.
 - **Sin telemetría** ni cuentas. La única conexión fuera de tu red es la consulta de
-  [versiones nuevas](#versiones-nuevas) a GitHub.
+  [versiones nuevas](#versiones-nuevas) a GitHub, y la descarga si tocas **Actualizar**.
 
 Las decisiones técnicas y los cambios respecto al diseño original están en
 [docs/PLAN.md](docs/PLAN.md).

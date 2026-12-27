@@ -79,6 +79,14 @@ struct Args {
     #[arg(long)]
     install: bool,
 
+    /// Windows: reemplazar la copia instalada por esta (lo usa el botón "Actualizar").
+    #[arg(long, hide = true)]
+    update: bool,
+
+    /// Recién actualizado: esperar a que se cierre el PhoneMic anterior.
+    #[arg(long, hide = true)]
+    restarted: bool,
+
     /// No imprimir el estado cada segundo.
     #[arg(long)]
     quiet: bool,
@@ -101,8 +109,9 @@ fn main() -> Result<()> {
     let args = Args::parse();
 
     #[cfg(windows)]
-    if args.install {
-        let exe = phonemic::win_install::install(true)?;
+    if args.install || args.update {
+        // Al actualizar no se vuelve a crear un acceso del escritorio que se borró.
+        let exe = phonemic::win_install::install(args.install)?;
         info!("instalado en {}", exe.display());
         return Ok(());
     }
@@ -111,6 +120,12 @@ fn main() -> Result<()> {
     if args.test_tone {
         return linux::run_test_tone(&args);
     }
+
+    if args.restarted {
+        phonemic::self_update::wait_for_port(args.port);
+    }
+    #[cfg(windows)]
+    phonemic::win_install::remove_old();
 
     let engine = EngineConfig {
         port: args.port,

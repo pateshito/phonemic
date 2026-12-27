@@ -1,8 +1,9 @@
-//! Aviso de versión nueva: pregunta a GitHub al abrir y cada hora.
+//! Versiones nuevas: pregunta a GitHub al abrir y cada hora, y si el usuario toca
+//! "Actualizar" la descarga y la instala (ver [`crate::self_update`]).
 //!
 //! Es la única conexión de PhoneMic fuera de la red local. No manda ningún dato:
 //! es la misma consulta pública que hace un navegador al ver la página de
-//! *Releases*. No descarga ni instala nada, solo avisa.
+//! *Releases*. Sin tocar el botón no se descarga nada.
 //!
 //! Se consulta la lista y no `/releases/latest` porque esta última ignora las
 //! versiones marcadas como prueba.
@@ -16,7 +17,7 @@ use log::{debug, info};
 use serde::Deserialize;
 
 const API: &str = "https://api.github.com/repos/pateshito/phonemic/releases?per_page=10";
-const RELEASES: &str = "https://github.com/pateshito/phonemic/releases";
+pub(crate) const RELEASES: &str = "https://github.com/pateshito/phonemic/releases";
 const EVERY: Duration = Duration::from_secs(60 * 60);
 /// Solo cuentan las versiones con programa de PC (algunas traen solo la app).
 const PC_ASSET: &str = "-windows.exe";
@@ -28,8 +29,19 @@ type Version = (u32, u32, u32);
 pub struct Update {
     /// "0.6.0"
     pub version: String,
-    /// Windows: el `.exe`. Linux: la página de la versión.
+    /// Página de la versión en GitHub.
+    pub page: String,
+    /// Programa para Windows.
+    pub exe: Download,
+}
+
+/// Archivo de una versión, con lo necesario para comprobarlo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Download {
     pub url: String,
+    pub size: u64,
+    /// En hexadecimal. GitHub lo calcula al subir el archivo.
+    pub sha256: Option<String>,
 }
 
 pub type SharedUpdate = Arc<Mutex<Option<Update>>>;
@@ -47,6 +59,11 @@ struct Release {
 struct Asset {
     name: String,
     browser_download_url: String,
+    #[serde(default)]
+    size: u64,
+    /// "sha256:…"
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 /// "v0.5.0" o "0.5.0" → (0, 5, 0).
@@ -65,22 +82,27 @@ fn newest(json: &str, current: &str) -> Result<Option<Update>> {
         .filter(|r| !r.draft)
         .filter_map(|r| {
             let version = parse_version(&r.tag_name)?;
-            let asset = r.assets.iter().find(|a| a.name.ends_with(PC_ASSET))?;
+            // Nunca un enlace fuera del repositorio.
+            let asset = r
+                .assets
+                .iter()
+                .find(|a| a.name.ends_with(PC_ASSET) && a.browser_download_url.starts_with(RELEASES))?;
             (version > current).then_some((version, r, asset))
         })
         .max_by_key(|(v, _, _)| *v)
         .map(|((a, b, c), r, asset)| Update {
             version: format!("{a}.{b}.{c}"),
-            // Nunca un enlace fuera del repositorio.
-            url: if cfg!(windows) && asset.browser_download_url.starts_with(RELEASES) {
-                asset.browser_download_url.clone()
-            } else {
-                format!("{RELEASES}/tag/{}", r.tag_name)
+            page: format!("{RELEASES}/tag/{}", r.tag_name),
+            exe: Download {
+                url: asset.browser_download_url.clone(),
+                size: asset.size,
+                sha256: asset.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).map(str::to_lowercase),
             },
         }))
 }
 
-fn fetch() -> Result<String> {
+/// Cliente HTTPS con un límite de tiempo total.
+pub(crate) fn agent(timeout: Duration) -> ureq::Agent {
     // `ring` está marcado como obsoleto por no tener cifrado poscuántico. Acá solo se
     // lee una página pública, y la alternativa (aws-lc) complica compilar para Windows.
     #[allow(deprecated)]
@@ -88,13 +110,18 @@ fn fetch() -> Result<String> {
     let tls = ureq::tls::TlsConfig::builder()
         .unversioned_rustls_crypto_provider(Arc::new(provider))
         .build();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(20)))
+    ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_recv_response(Some(Duration::from_secs(30)))
         .user_agent("PhoneMic")
         .tls_config(tls)
         .build()
-        .into();
-    Ok(agent
+        .into()
+}
+
+fn fetch() -> Result<String> {
+    Ok(agent(Duration::from_secs(20))
         .get(API)
         .header("Accept", "application/vnd.github+json")
         .call()?
@@ -114,7 +141,7 @@ pub fn spawn_checker(on_found: impl Fn() + Send + 'static) -> SharedUpdate {
                 Ok(Some(u)) => {
                     let mut slot = out.lock().unwrap_or_else(|e| e.into_inner());
                     if slot.as_ref() != Some(&u) {
-                        info!("hay una versión nueva: {} ({})", u.version, u.url);
+                        info!("hay una versión nueva: {} ({})", u.version, u.page);
                         *slot = Some(u);
                         drop(slot);
                         on_found();
@@ -135,7 +162,7 @@ mod tests {
 
     fn release(tag: &str, asset: &str, draft: bool) -> String {
         format!(
-            r#"{{"tag_name":"{tag}","draft":{draft},"prerelease":true,"assets":[{{"name":"{asset}","browser_download_url":"{RELEASES}/download/{tag}/{asset}"}}]}}"#
+            r#"{{"tag_name":"{tag}","draft":{draft},"prerelease":true,"assets":[{{"name":"{asset}","browser_download_url":"{RELEASES}/download/{tag}/{asset}","size":7,"digest":"sha256:AB12"}}]}}"#
         )
     }
 
@@ -150,7 +177,9 @@ mod tests {
         );
         let u = newest(&json, "0.5.0").unwrap().unwrap();
         assert_eq!(u.version, "0.10.0");
-        assert!(u.url.starts_with(RELEASES) && u.url.contains("v0.10.0"), "{}", u.url);
+        assert_eq!(u.page, format!("{RELEASES}/tag/v0.10.0"));
+        assert_eq!(u.exe.url, format!("{RELEASES}/download/v0.10.0/PhoneMic-0.10.0-windows.exe"));
+        assert_eq!((u.exe.size, u.exe.sha256.as_deref()), (7, Some("ab12")));
         assert_eq!(newest(&json, "0.10.0").unwrap(), None, "ya está al día");
         assert_eq!(newest(&json, "1.0.0").unwrap(), None, "más nueva que la publicada");
     }
@@ -160,6 +189,8 @@ mod tests {
         assert_eq!(newest("[]", "0.5.0").unwrap(), None);
         let odd = format!("[{}]", release("prueba", "x-windows.exe", false));
         assert_eq!(newest(&odd, "0.5.0").unwrap(), None);
+        let foreign = release("v9.0.0", "PhoneMic-9.0.0-windows.exe", false).replace(RELEASES, "https://example.com");
+        assert_eq!(newest(&format!("[{foreign}]"), "0.5.0").unwrap(), None, "enlace fuera del repositorio");
         assert!(newest(r#"{"message":"API rate limit exceeded"}"#, "0.5.0").is_err());
         assert_eq!(parse_version("v1.2.3"), Some((1, 2, 3)));
         assert_eq!(parse_version("1.2"), None);
@@ -170,7 +201,8 @@ mod tests {
     #[test]
     #[ignore = "necesita internet"]
     fn github_answers() {
-        let u = newest(&fetch().unwrap(), "0.1.0").unwrap();
-        assert!(u.is_some());
+        let u = newest(&fetch().unwrap(), "0.1.0").unwrap().unwrap();
+        assert!(u.exe.size > 1_000_000);
+        assert_eq!(u.exe.sha256.unwrap().len(), 64);
     }
 }
