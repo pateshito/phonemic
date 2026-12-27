@@ -120,6 +120,20 @@ fn engine_streams_to_server_after_pairing() {
         assert_eq!(st.state, "streaming", "{st:?}");
         assert!(sink.packets.load(Ordering::SeqCst) >= before + 50, "{mode}: no llegó audio");
         assert!(st.level_db > -12.0, "el VU debería ver el tono: {st:?}");
+
+        // Silenciado: sin nivel, pero la sesión sigue y los paquetes también.
+        engine.set_muted(true);
+        std::thread::sleep(Duration::from_millis(100));
+        engine.status(); // descarta el pico de antes de silenciar
+        let before = sink.packets.load(Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(300));
+        let st = engine.status();
+        assert!(st.muted && st.state == "streaming" && st.level_db <= -100.0, "{st:?}");
+        assert!(sink.packets.load(Ordering::SeqCst) >= before + 10, "{mode}: se cortó al silenciar");
+        engine.set_muted(false);
+        std::thread::sleep(Duration::from_millis(200));
+        let st = engine.status();
+        assert!(!st.muted && st.level_db > -12.0, "{st:?}");
         engine.stop();
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -184,6 +198,8 @@ fn friendly_errors() {
     assert!(wifi.contains("192.168.1.24:47820") && wifi.contains("firewall"), "{wifi}");
     let fp = friendly_error("la huella del PC no coincide con la del código QR", false, "x");
     assert!(fp.contains("QR"), "{fp}");
+    let stuck = friendly_error("se agotó el tiempo de espera (handshake)", true, "127.0.0.1:47820");
+    assert!(stuck.contains("túnel USB"), "{stuck}");
     assert_eq!(friendly_error("algo raro", false, "x"), "algo raro");
 }
 

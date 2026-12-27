@@ -9,7 +9,7 @@
 use phonemic_protocol::{ControlMessage, PairingDecision};
 use tokio::io::AsyncRead;
 use tokio::sync::oneshot;
-use tokio::time::timeout;
+use tokio::time::sleep;
 
 use crate::channel::ControlChannel;
 use crate::{NetError, PAIRING_TIMEOUT};
@@ -76,12 +76,29 @@ where
         _ => {}
     }
 
+    let mut peer_accepted = false;
     let accepted = if mine == PairingDecision::Trusted {
         drop(ask(false));
         true
     } else {
-        let rx = ask(true);
-        matches!(timeout(PAIRING_TIMEOUT, rx).await, Ok(Ok(true)))
+        // Mientras el usuario decide hay que seguir escuchando: si el otro lado
+        // rechaza o se desconecta, se sale enseguida y la pregunta se cierra
+        // (al soltar `rx`, `PairingPrompt::reply` queda cerrado).
+        let mut rx = ask(true);
+        let deadline = sleep(PAIRING_TIMEOUT);
+        tokio::pin!(deadline);
+        loop {
+            tokio::select! {
+                biased;
+                r = &mut rx => break matches!(r, Ok(true)),
+                _ = &mut deadline => break false,
+                r = expect_pairing(ch) => match r? {
+                    PairingDecision::Accepted if !peer_accepted => peer_accepted = true,
+                    PairingDecision::Rejected => return Err(NetError::PairingRejected),
+                    other => return Err(NetError::Unexpected(format!("{other:?} fuera de lugar"))),
+                },
+            }
+        }
     };
     let decision = if accepted {
         PairingDecision::Accepted
@@ -91,6 +108,9 @@ where
     ch.send(&ControlMessage::Pairing(decision))?;
     if !accepted {
         return Err(NetError::PairingRejected);
+    }
+    if peer_accepted {
+        return Ok(PairingOutcome::NewlyPaired);
     }
     match expect_pairing(ch).await? {
         PairingDecision::Accepted => Ok(PairingOutcome::NewlyPaired),

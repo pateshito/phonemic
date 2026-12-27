@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private lateinit var vu: ProgressBar
     private lateinit var vuLabel: TextView
     private lateinit var toggle: Button
+    private lateinit var mute: Button
     private lateinit var mode: RadioGroup
     private lateinit var server: EditText
     private lateinit var usbHelp: TextView
@@ -64,6 +65,7 @@ class MainActivity : Activity() {
         vu = findViewById(R.id.vu)
         vuLabel = findViewById(R.id.vu_label)
         toggle = findViewById(R.id.toggle)
+        mute = findViewById(R.id.mute)
         mode = findViewById(R.id.mode)
         server = findViewById(R.id.server)
         usbHelp = findViewById(R.id.usb_help)
@@ -115,6 +117,11 @@ class MainActivity : Activity() {
 
         toggle.setOnClickListener { if (MicService.running) MicService.stop(this) else connect() }
 
+        mute.setOnClickListener {
+            if (MicService.running) NativeBridge.setMuted(!NativeBridge.statusObject().muted)
+            refresh()
+        }
+
         findViewById<TextView>(R.id.fingerprint).text =
             getString(R.string.fingerprint, NativeBridge.fingerprint(filesDir.absolutePath))
         updateModeViews()
@@ -157,6 +164,11 @@ class MainActivity : Activity() {
         }
         val port = if (uri.port > 0) uri.port else FoundPc.DEFAULT_PORT
         val name = uri.getQueryParameter("n") ?: host
+        if (MicService.running) {
+            // Cambiar de PC exige reconectar: antes se ignoraba y decía "Configurado".
+            Toast.makeText(this, getString(R.string.qr_busy, name), Toast.LENGTH_LONG).show()
+            return
+        }
         choosePc(FoundPc(name, host, port, fp))
         Toast.makeText(this, getString(R.string.qr_configured, name), Toast.LENGTH_LONG).show()
     }
@@ -218,7 +230,8 @@ class MainActivity : Activity() {
             return
         }
         val needed = buildList {
-            if (!settings.testTone && !granted(Manifest.permission.RECORD_AUDIO)) add(Manifest.permission.RECORD_AUDIO)
+            // También con el tono de prueba: Android 14+ no deja arrancar el servicio sin él.
+            if (!granted(Manifest.permission.RECORD_AUDIO)) add(Manifest.permission.RECORD_AUDIO)
             if (needsLocalNetwork() && !granted(LOCAL_NETWORK)) add(LOCAL_NETWORK)
             if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
@@ -244,7 +257,7 @@ class MainActivity : Activity() {
         if (code != REQ_PERMS) return
         // La notificación es opcional; el micrófono y la red local no.
         when {
-            !settings.testTone && !granted(Manifest.permission.RECORD_AUDIO) ->
+            !granted(Manifest.permission.RECORD_AUDIO) ->
                 Toast.makeText(this, R.string.need_mic, Toast.LENGTH_LONG).show()
             needsLocalNetwork() && !granted(LOCAL_NETWORK) ->
                 Toast.makeText(this, R.string.need_local_network, Toast.LENGTH_LONG).show()
@@ -265,6 +278,7 @@ class MainActivity : Activity() {
         mode.isEnabled = !running
         for (i in 0 until mode.childCount) mode.getChildAt(i).isEnabled = !running
         server.isEnabled = !running
+        mute.visibility = if (running) View.VISIBLE else View.GONE
 
         if (!running) {
             val err = MicService.lastError
@@ -277,7 +291,8 @@ class MainActivity : Activity() {
 
         val st = NativeBridge.statusObject()
         stateView.text = when (st.state) {
-            "streaming" -> getString(R.string.state_streaming, st.serverName)
+            "streaming" ->
+                getString(if (st.muted) R.string.state_muted else R.string.state_streaming, st.serverName)
             "pairing" -> getString(R.string.state_pairing)
             "error" -> getString(R.string.state_error)
             else -> getString(R.string.state_connecting)
@@ -288,6 +303,7 @@ class MainActivity : Activity() {
             st.message
         }
         setLevel(st.levelDb)
+        mute.setText(if (st.muted) R.string.unmute else R.string.mute)
 
         // El diálogo solo si hay que responder; si el celular ya verificó al PC
         // por QR, el código aparece en el texto para compararlo en el PC.

@@ -15,9 +15,9 @@ use phonemic_protocol::{ConnectInfo, MDNS_SERVICE_TYPE, PROTOCOL_VERSION};
 /// Interfaces que nunca sirven para hablar con el celular (Docker, VMs, VPN de
 /// contenedores…). Anunciarlas haría que la app intente una IP inalcanzable.
 pub fn is_virtual_interface(name: &str) -> bool {
-    const PREFIXES: &[&str] = &["lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "podman", "cni", "flannel", "zt", "tailscale"];
+    const PREFIXES: &[&str] = &["lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "podman", "cni", "flannel", "zt", "tailscale", "tun", "tap", "wg", "ppp", "proton", "nordlynx"];
     // Nombres de Windows ("vEthernet (WSL)", "VirtualBox Host-Only Network"…).
-    const WINDOWS: &[&str] = &["vethernet", "virtualbox", "vmware", "hyper-v", "loopback", "bluetooth", "zerotier", "tailscale"];
+    const WINDOWS: &[&str] = &["vethernet", "virtualbox", "vmware", "hyper-v", "loopback", "bluetooth", "zerotier", "tailscale", "wireguard", "openvpn", "wintun", "nordlynx", "protonvpn"];
     let lower = name.to_lowercase();
     PREFIXES.iter().any(|p| name.starts_with(p)) || WINDOWS.iter().any(|w| lower.contains(w))
 }
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn virtual_interfaces_are_skipped() {
-        for n in ["lo", "docker0", "br-21ccb14d0fe2", "veth12ab", "virbr0", "tailscale0", "vEthernet (WSL)", "VirtualBox Host-Only Network"] {
+        for n in ["lo", "docker0", "br-21ccb14d0fe2", "veth12ab", "virbr0", "tailscale0", "wg0", "tun0", "proton0", "OpenVPN TAP-Windows6", "vEthernet (WSL)", "VirtualBox Host-Only Network"] {
             assert!(is_virtual_interface(n), "{n}");
         }
         for n in ["enp6s0", "wlan0", "wlp3s0", "enp8s0f4u2", "usb0", "Ethernet", "Wi-Fi"] {

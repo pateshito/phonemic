@@ -21,7 +21,7 @@ use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant as TokioInstant, interval, sleep_until, timeout};
 
-use crate::channel::{ControlChannel, FrameReader, Incoming, handshake, lock, spawn_writer};
+use crate::channel::{ControlChannel, FrameReader, Incoming, finish_writer, handshake, lock, spawn_writer};
 use crate::pairing::{PairingOutcome, PairingPrompt, negotiate};
 use crate::{HANDSHAKE_TIMEOUT, IDLE_TIMEOUT, KEEPALIVE_INTERVAL, NetError, SETUP_TIMEOUT, micros_since, session_id_from_hash};
 
@@ -397,7 +397,7 @@ async fn handle_conn(
     .await;
 
     drop(tx);
-    let _ = timeout(std::time::Duration::from_secs(1), writer).await;
+    finish_writer(writer).await;
     (name, result)
 }
 

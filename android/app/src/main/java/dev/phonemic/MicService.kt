@@ -15,6 +15,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
+import java.util.concurrent.Executors
 
 /**
  * Servicio en primer plano: mantiene el micrófono y la red vivos con la
@@ -26,6 +27,7 @@ class MicService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var lastNotified = ""
+    private var lastMuted = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -35,6 +37,14 @@ class MicService : Service() {
                 stopEverything()
                 return START_NOT_STICKY
             }
+            ACTION_TOGGLE_MUTE -> {
+                if (running) {
+                    NativeBridge.setMuted(!NativeBridge.statusObject().muted)
+                    refreshNotification()
+                } else {
+                    stopSelf() // notificación vieja: no hay nada que silenciar
+                }
+            }
             ACTION_START -> start(intent.getStringExtra(EXTRA_CONFIG) ?: return START_NOT_STICKY)
         }
         // Si el sistema mata el proceso, no lo reinicia solo: el usuario decide.
@@ -43,19 +53,24 @@ class MicService : Service() {
 
     private fun start(config: String) {
         createChannel()
-        val notification = buildNotification(getString(R.string.notif_connecting))
+        lastNotified = getString(R.string.notif_connecting)
+        val notification = buildNotification(lastNotified, muted = false)
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } else {
             startForeground(NOTIF_ID, notification)
         }
+        if (running) return // doble toque en Conectar
         acquireLocks()
         running = true
         lastError = ""
+        val session = ++sessionId
         // El arranque abre el micrófono y puede generar la identidad: fuera del hilo principal.
-        Thread {
+        engineThread.execute {
             val err = NativeBridge.start(config)
             handler.post {
+                // Si mientras tanto tocaron Detener, el `stop` ya está en la cola.
+                if (!running || session != sessionId) return@post
                 if (err.isNotEmpty()) {
                     Log.e(TAG, "no arrancó: $err")
                     lastError = err
@@ -64,44 +79,57 @@ class MicService : Service() {
                     handler.post(updater)
                 }
             }
-        }.start()
+        }
     }
 
     private val updater = object : Runnable {
         override fun run() {
             if (!running) return
-            val st = NativeBridge.statusObject()
-            val text = when (st.state) {
-                "streaming" -> getString(R.string.notif_streaming, st.serverName)
-                "pairing" -> getString(R.string.notif_pairing, st.sas ?: "")
-                "error" -> st.message
-                else -> getString(R.string.notif_connecting)
-            }
-            if (text != lastNotified) {
-                lastNotified = text
-                getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(text))
-            }
-            handler.postDelayed(this, 1000)
+            refreshNotification()
+            if (running) handler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun refreshNotification() {
+        val st = NativeBridge.statusObject()
+        if (st.state == "error") {
+            // Error sin reintento (rechazo, versión, otro celular tomó el lugar): no
+            // tiene sentido seguir con el micrófono abierto. La app muestra el motivo.
+            lastError = st.message
+            stopEverything()
+            return
+        }
+        val text = when {
+            st.state == "pairing" -> getString(R.string.notif_pairing, st.sas ?: "")
+            st.state != "streaming" -> getString(R.string.notif_connecting)
+            st.muted -> getString(R.string.notif_muted, st.serverName)
+            else -> getString(R.string.notif_streaming, st.serverName)
+        }
+        if (text != lastNotified || st.muted != lastMuted) {
+            lastNotified = text
+            lastMuted = st.muted
+            getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(text, st.muted))
         }
     }
 
     private fun stopEverything() {
-        running = false
-        handler.removeCallbacks(updater)
-        NativeBridge.stop()
+        stopEngine()
         releaseLocks()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
-        if (running) {
-            running = false
-            handler.removeCallbacks(updater)
-            NativeBridge.stop()
-        }
+        if (running) stopEngine()
         releaseLocks()
         super.onDestroy()
+    }
+
+    /** Cerrar la sesión puede tardar un par de segundos: nunca en el hilo principal. */
+    private fun stopEngine() {
+        running = false
+        handler.removeCallbacks(updater)
+        engineThread.execute { NativeBridge.stop() }
     }
 
     private fun acquireLocks() {
@@ -138,13 +166,17 @@ class MicService : Service() {
         nm.createNotificationChannel(channel)
     }
 
-    private fun buildNotification(text: String): Notification {
+    private fun buildNotification(text: String, muted: Boolean): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         val stop = PendingIntent.getService(
             this, 1, Intent(this, MicService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )
+        val mute = PendingIntent.getService(
+            this, 2, Intent(this, MicService::class.java).setAction(ACTION_TOGGLE_MUTE), PendingIntent.FLAG_IMMUTABLE,
+        )
+        val muteLabel = getString(if (muted) R.string.unmute else R.string.mute)
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_mic)
             .setContentTitle(getString(R.string.app_name))
@@ -152,6 +184,7 @@ class MicService : Service() {
             .setContentIntent(open)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
+            .addAction(Notification.Action.Builder(null, muteLabel, mute).build())
             .addAction(Notification.Action.Builder(null, getString(R.string.stop), stop).build())
             .build()
     }
@@ -162,7 +195,16 @@ class MicService : Service() {
         private const val NOTIF_ID = 1
         const val ACTION_START = "dev.phonemic.START"
         const val ACTION_STOP = "dev.phonemic.STOP"
+        const val ACTION_TOGGLE_MUTE = "dev.phonemic.TOGGLE_MUTE"
         const val EXTRA_CONFIG = "config"
+
+        /**
+         * Un solo hilo para arrancar y detener el motor: así un "Detener" durante el
+         * arranque se ejecuta después, y no deja el micrófono abierto sin servicio.
+         */
+        private val engineThread = Executors.newSingleThreadExecutor()
+        /** Distingue cada arranque, para ignorar resultados de uno ya detenido. */
+        private var sessionId = 0
 
         /** Lo lee la interfaz para saber si hay que mostrar "Detener". */
         @Volatile var running = false

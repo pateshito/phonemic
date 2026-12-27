@@ -3,6 +3,8 @@
     <string name="app_name">PhoneMic</string>
     <string name="connect">Conectar</string>
     <string name="stop">Detener</string>
+    <string name="mute">Silenciar</string>
+    <string name="unmute">Activar micrófono</string>
     <string name="connection">Conexión</string>
     <string name="mode_usb">USB</string>
     <string name="mode_wifi">Wi-Fi</string>
@@ -17,6 +19,7 @@
     <string name="state_connecting">Conectando…</string>
     <string name="state_pairing">Esperando confirmación</string>
     <string name="state_streaming">Transmitiendo a %1$s</string>
+    <string name="state_muted">Silenciado (conectado a %1$s)</string>
     <string name="state_error">Error</string>
     <string name="details_streaming">%1$s · PC: buffer %2$d ms, jitter %3$.1f ms, perdidos %4$.1f%% · RTT %5$.1f ms</string>
     <string name="level">Nivel: %1$.0f dBFS</string>
@@ -28,6 +31,7 @@
     <string name="searching">Buscando PCs con PhoneMic en esta red… (si no aparece, escribe la IP o escanea el QR del PC)</string>
     <string name="found_pcs">PCs encontrados (toca uno):</string>
     <string name="qr_configured">Configurado para "%1$s" por Wi-Fi. Toca Conectar.</string>
+    <string name="qr_busy">Ya estás conectado. Toca Detener y vuelve a escanear el QR de "%1$s".</string>
     <string name="qr_invalid">El código QR no es de PhoneMic</string>
     <string name="need_server">Escribe la IP del PC</string>
     <string name="need_local_network">En modo Wi-Fi, PhoneMic necesita el permiso de dispositivos cercanos (red local)</string>
@@ -35,5 +39,6 @@
     <string name="channel_name">Micrófono activo</string>
     <string name="notif_connecting">Conectando con el PC…</string>
     <string name="notif_streaming">Transmitiendo a %1$s</string>
+    <string name="notif_muted">Silenciado · conectado a %1$s</string>
     <string name="notif_pairing">Confirma el código %1$s en la app</string>
 </resources>

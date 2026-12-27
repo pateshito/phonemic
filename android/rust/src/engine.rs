@@ -140,6 +140,7 @@ pub struct Status {
     pub peer_fingerprint: String,
     pub capture: String,
     pub level_db: f32,
+    pub muted: bool,
     pub packets_sent: u64,
     pub rtt_ms: f32,
     pub pc_buffer_ms: u16,
@@ -256,6 +257,7 @@ impl Engine {
         let peak = self.shared.take_peak();
         st.level_db = if peak > 1e-5 { 20.0 * peak.log10() } else { -100.0 };
         st.packets_sent = self.shared.packets_sent();
+        st.muted = self.shared.is_muted();
         st
     }
 
@@ -274,6 +276,11 @@ impl Engine {
 
     pub fn set_gain_db(&self, db: f32) {
         self.shared.set_gain_db(db);
+    }
+
+    /// Manda silencio sin cortar la sesión.
+    pub fn set_muted(&self, muted: bool) {
+        self.shared.set_muted(muted);
     }
 
     /// Cierra la sesión (avisa al PC con `Bye`) y libera la captura y los hilos.
@@ -396,6 +403,9 @@ pub fn friendly_error(reason: &str, usb: bool, server: &str) -> String {
         "Otro celular (o este mismo por otra vía) se conectó al PC y tomó su lugar.".into()
     } else if r.contains("versión") || r.contains("versionmismatch") {
         "La app y PhoneMic del PC son de versiones incompatibles: actualiza el que sea más viejo.".into()
+    } else if r.contains("(handshake)") && usb {
+        // El túnel acepta la conexión pero nadie contesta: adb quedó trabado.
+        "El túnel USB no responde. Desenchufa el cable y vuelve a conectarlo; si sigue igual, apaga y enciende la depuración USB o reinicia el celular.".into()
     } else if unreachable && usb {
         "No se encontró PhoneMic en el PC por USB. ¿Está abierto PhoneMic en el PC, el cable conectado y la depuración USB activa?".into()
     } else if unreachable {

@@ -19,8 +19,8 @@ android {
         applicationId = "dev.phonemic"
         minSdk = 26 // AAudio
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.1"
+        versionCode = 4
+        versionName = "0.4.0"
         ndk {
             // Las .so las compila build-android.sh con cargo; Gradle solo las empaqueta.
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")

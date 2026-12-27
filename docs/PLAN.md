@@ -190,3 +190,11 @@ phonemic/
     (reportado con el Poco C85). Ahora es AUDIO, la pérdida esperada es la medida por el
     PC (0 si es menor al 2 %) y Wi-Fi usa 96 kbps: queda en CELT, a calidad completa.
     `crates/codec/examples/opus_modes.rs` muestra el modo elegido en cada configuración.
+39. **Silenciar manda silencio, no corta el audio.** El celular sigue enviando paquetes (con
+    ganancia 0) y el PC sigue vaciando el ring, así la sesión y el colchón siguen vivos y al
+    reactivar el audio vuelve al instante. Son dos interruptores independientes y no cambia
+    el protocolo, así que las versiones anteriores siguen siendo compatibles.
+40. **La negociación de emparejamiento escucha mientras el usuario decide**: si el otro lado
+    rechaza o se va, la pregunta se cierra sola en vez de quedar hasta 2 minutos.
+41. **Un solo hilo arranca y detiene el motor en Android**: "Detener" durante el arranque ya
+    no deja el micrófono abierto, y un error sin reintento apaga el servicio.

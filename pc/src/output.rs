@@ -327,4 +327,19 @@ mod tests {
         a.render(&mut out, 1);
         assert_eq!(out[2], 1.0);
     }
+
+    #[test]
+    fn muted_is_silent_but_keeps_consuming() {
+        let (mut a, stats) = adapter(&[0.5; 6], 48_000);
+        stats.set_muted(true);
+        let mut out = [9f32; 3];
+        assert_eq!(a.render(&mut out, 1), 3);
+        assert_eq!(out, [0.0; 3]);
+        assert_eq!(stats.take_peak(), 0.0);
+        // Al reactivar sigue con el audio actual, no con el de antes.
+        stats.set_muted(false);
+        assert_eq!(a.render(&mut out, 1), 3);
+        assert_eq!(out, [0.5; 3]);
+        assert_eq!(stats.underrun_samples(), 0);
+    }
 }

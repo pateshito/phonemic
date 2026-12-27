@@ -313,6 +313,27 @@ mod tests {
     }
 
     #[test]
+    fn render_is_silent_when_muted() {
+        let (mut prod, cons) = rtrb::RingBuffer::<f32>::new(16);
+        for _ in 0..4 {
+            prod.push(0.5).unwrap();
+        }
+        let stats = Arc::new(StreamStats::default());
+        stats.set_muted(true);
+        let mut rt = RtState {
+            consumer: cons,
+            stats: stats.clone(),
+        };
+        let mut out = vec![0xAAu8; 2 * STRIDE];
+        rt.render(&mut out, 2);
+        assert_eq!(decode(&out), vec![0.0, 0.0]);
+        stats.set_muted(false);
+        rt.render(&mut out, 2);
+        assert_eq!(decode(&out), vec![0.5, 0.5]);
+        assert_eq!(stats.underrun_samples(), 0);
+    }
+
+    #[test]
     fn format_pod_is_valid() {
         let bytes = format_pod_bytes().unwrap();
         assert!(Pod::from_bytes(&bytes).is_some());

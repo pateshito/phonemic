@@ -239,6 +239,9 @@ Después toca **Conectar**. En Android 17 o superior la app pide el permiso de
   normal verás un buffer de 20–40 ms y casi 0 % de pérdidas.
 - **RTT**: ida y vuelta de red.
 - **Ganancia**: se aplica en vivo, de −20 a +20 dB.
+- **Silenciar**: manda silencio sin cortar la conexión. Está en la app, en su
+  notificación y en la ventana del PC. Son independientes: si silencias en los dos
+  lados, hay que reactivar en los dos.
 - **Reducción de ruido y eco del celular**: usa el procesamiento de voz del propio
   teléfono (preset `VOICE_COMMUNICATION`). Desactívalo para audio sin procesar
   (música, instrumentos).
@@ -247,7 +250,7 @@ Después toca **Conectar**. En Android 17 o superior la app pide el permiso de
   conexión sin hablar.
 
 La transmisión sigue con la pantalla apagada: corre como **servicio en primer
-plano** con su notificación, desde la cual también se puede detener.
+plano** con su notificación, desde la cual también se puede silenciar o detener.
 
 ---
 

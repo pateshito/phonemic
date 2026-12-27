@@ -54,6 +54,12 @@ pub extern "system" fn Java_dev_phonemic_NativeBridge_start<'l>(
         Ok(s) => s.into(),
         Err(e) => return new_string(&mut env, &format!("configuración ilegible: {e}")),
     };
+    // Si había uno, se detiene antes de abrir el nuevo (no pueden compartir el
+    // micrófono), y fuera del Mutex para no bloquear `status` mientras tanto.
+    let old = engine().take();
+    if let Some(old) = old {
+        old.stop();
+    }
     let result = (|| -> anyhow::Result<Engine> {
         let cfg: EngineConfig = serde_json::from_str(&json)?;
         info!("arrancando: modo {}, servidor {}", cfg.mode, cfg.server_addr());
@@ -61,14 +67,9 @@ pub extern "system" fn Java_dev_phonemic_NativeBridge_start<'l>(
             Ok(Box::new(AaudioCapture::start(producer, preset)?) as Box<dyn Capture>)
         })
     })();
-    let mut slot = engine();
-    // Si había uno, se detiene antes de guardar el nuevo.
-    if let Some(old) = slot.take() {
-        old.stop();
-    }
     match result {
         Ok(e) => {
-            *slot = Some(e);
+            *engine() = Some(e);
             new_string(&mut env, "")
         }
         Err(e) => {
@@ -116,6 +117,18 @@ pub extern "system" fn Java_dev_phonemic_NativeBridge_replyPairing<'l>(
 pub extern "system" fn Java_dev_phonemic_NativeBridge_setGainDb<'l>(_env: JNIEnv<'l>, _class: JClass<'l>, db: jfloat) {
     if let Some(e) = engine().as_ref() {
         e.set_gain_db(db);
+    }
+}
+
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_phonemic_NativeBridge_setMuted<'l>(
+    _env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    muted: jboolean,
+) {
+    if let Some(e) = engine().as_ref() {
+        e.set_muted(muted != 0);
     }
 }
 

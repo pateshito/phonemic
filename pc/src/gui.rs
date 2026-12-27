@@ -228,8 +228,12 @@ impl PhoneMicApp {
                     self.log(format!("{name} conectado: {}", describe_stream(&config)));
                 }
                 ServerEvent::Disconnected { name, reason } => {
-                    self.pairing = None;
-                    self.show_code = None;
+                    // El evento puede ser de otra conexión (p. ej. la vieja del mismo
+                    // celular): la pregunta en curso se cierra sola más abajo, cuando
+                    // termina *su* conexión.
+                    if self.show_code.as_ref().is_some_and(|(n, _, _)| *n == name) {
+                        self.show_code = None;
+                    }
                     let why = friendly_reason(&reason);
                     self.log(format!("{name} se desconectó{why}"));
                 }
@@ -358,10 +362,14 @@ impl PhoneMicApp {
                     Some("Abre PhoneMic en el celular y toca Conectar.".to_string()),
                 ),
             };
+            let muted = self.stats.is_muted();
             ui.horizontal(|ui| {
-                dot(ui, color);
+                dot(ui, if muted { RED } else { color });
                 ui.label(RichText::new(title).size(17.0).strong());
             });
+            if muted {
+                ui.label(RichText::new("Micrófono silenciado: tus apps no reciben audio.").strong().color(RED));
+            }
             if let Some(d) = detail {
                 ui.label(RichText::new(d).color(GREY));
             }
@@ -372,6 +380,20 @@ impl PhoneMicApp {
             }
 
             ui.add_space(6.0);
+            // En su propia fila: el nombre del celular puede ocupar todo el ancho.
+            let (label, hint) = if muted {
+                ("Activar micrófono", "Tus apps vuelven a recibir el audio")
+            } else {
+                ("Silenciar", "Tus apps reciben silencio; el celular sigue conectado")
+            };
+            let mut button = egui::Button::new(RichText::new(label).size(15.0).strong());
+            if muted {
+                button = button.fill(RED);
+            }
+            if ui.add_sized([ui.available_width(), 32.0], button).on_hover_text(hint).clicked() {
+                self.stats.set_muted(!muted);
+            }
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.label("Nivel");
                 vu_meter(ui, self.level_db);

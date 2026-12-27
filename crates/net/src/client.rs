@@ -30,7 +30,7 @@ use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant as TokioInstant, interval, sleep, sleep_until, timeout};
 
-use crate::channel::{ControlChannel, FrameReader, FrameSender, Incoming, frame_bytes, handshake, lock, spawn_writer};
+use crate::channel::{ControlChannel, FrameReader, FrameSender, Incoming, finish_writer, frame_bytes, handshake, lock, spawn_writer};
 use crate::pairing::{PairingOutcome, PairingPrompt, negotiate};
 use crate::server::ReceiverStats;
 use crate::{HANDSHAKE_TIMEOUT, IDLE_TIMEOUT, KEEPALIVE_INTERVAL, NetError, SETUP_TIMEOUT, micros_since, session_id_from_hash};
@@ -80,6 +80,7 @@ pub struct SenderShared {
     generation: AtomicU64,
     gain_bits: AtomicU32,
     peak_bits: AtomicU32,
+    muted: AtomicBool,
     loss_pct: AtomicU8,
     sent: AtomicU64,
 }
@@ -92,6 +93,8 @@ impl SenderShared {
     }
 
     fn install(&self, transport: Arc<Mutex<SecureTransport>>, session_id: u32, config: StreamConfig, out: AudioOut) {
+        // Las pérdidas de la sesión anterior (quizá en otra red) no valen para esta.
+        self.loss_pct.store(0, Ordering::Relaxed);
         let generation = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
         *lock(&self.session) = Some(TxSession {
             transport,
@@ -126,6 +129,16 @@ impl SenderShared {
     pub fn set_gain_db(&self, db: f32) {
         let g = 10f32.powf(db.clamp(-40.0, 30.0) / 20.0);
         self.gain_bits.store(g.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Silencia el micrófono: se siguen mandando paquetes, pero con silencio, así
+    /// la sesión no se corta y al reactivar el audio vuelve al instante.
+    pub fn set_muted(&self, muted: bool) {
+        self.muted.store(muted, Ordering::Relaxed);
+    }
+
+    pub fn is_muted(&self) -> bool {
+        self.muted.load(Ordering::Relaxed)
     }
 
     /// Pico desde la última lectura (para el VU del celular).
@@ -374,7 +387,7 @@ async fn session(
 
     shared.clear();
     drop(tx);
-    let _ = timeout(Duration::from_secs(1), writer).await;
+    finish_writer(writer).await;
     result
 }
 
@@ -414,7 +427,11 @@ pub fn spawn_sender_thread(
                 frame[a.len()..].copy_from_slice(b);
                 chunk.commit_all();
 
-                let gain = f32::from_bits(shared.gain_bits.load(Ordering::Relaxed));
+                let gain = if shared.is_muted() {
+                    0.0
+                } else {
+                    f32::from_bits(shared.gain_bits.load(Ordering::Relaxed))
+                };
                 let mut peak = 0f32;
                 for s in &mut frame {
                     *s *= gain;

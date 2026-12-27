@@ -71,6 +71,15 @@ where
     (tx, handle)
 }
 
+/// Espera a que salga lo pendiente (el `Bye`) y cierra. Si el otro lado dejó de leer
+/// (túnel USB trabado, red caída) la escritura no termina nunca: se corta para no
+/// dejar un socket colgado por cada reintento.
+pub async fn finish_writer(mut writer: JoinHandle<()>) {
+    if timeout(std::time::Duration::from_secs(1), &mut writer).await.is_err() {
+        writer.abort();
+    }
+}
+
 /// Ejecuta el handshake Noise XX intercambiando frames `Handshake`.
 pub async fn handshake<R: AsyncRead + Unpin>(
     reader: &mut FrameReader<R>,

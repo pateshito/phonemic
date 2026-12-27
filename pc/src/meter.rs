@@ -3,13 +3,15 @@
 //! Todo es atómico y sin bloqueos para que el hilo de tiempo real de PipeWire
 //! pueda actualizarlo sin asignar memoria ni tomar mutex.
 
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 /// Estadísticas del stream, escritas por el callback y leídas por la UI/log.
 #[derive(Debug)]
 pub struct StreamStats {
     /// Ganancia lineal que aplica el callback, como bits de `f32` (la UI la cambia en vivo).
     gain_bits: AtomicU32,
+    /// Silenciado: sale silencio, pero la sesión y el micrófono virtual siguen vivos.
+    muted: AtomicBool,
     /// Pico desde la última lectura, como bits de `f32` (lineal, 0.0–1.0+).
     peak_bits: AtomicU32,
     /// Muestras rellenadas con silencio porque el ring buffer estaba vacío.
@@ -24,6 +26,7 @@ impl Default for StreamStats {
     fn default() -> Self {
         Self {
             gain_bits: AtomicU32::new(1f32.to_bits()),
+            muted: AtomicBool::new(false),
             peak_bits: AtomicU32::new(0),
             underrun_samples: AtomicU64::new(0),
             delivered_samples: AtomicU64::new(0),
@@ -33,10 +36,23 @@ impl Default for StreamStats {
 }
 
 impl StreamStats {
-    /// Ganancia lineal actual. Seguro para tiempo real.
+    /// Ganancia lineal que hay que aplicar (0 si está silenciado). Seguro para tiempo real.
     #[inline]
     pub fn gain(&self) -> f32 {
+        if self.is_muted() {
+            return 0.0;
+        }
         f32::from_bits(self.gain_bits.load(Ordering::Relaxed))
+    }
+
+    #[inline]
+    pub fn is_muted(&self) -> bool {
+        self.muted.load(Ordering::Relaxed)
+    }
+
+    /// Silencia sin tocar la ganancia elegida: al reactivar vuelve a la misma.
+    pub fn set_muted(&self, muted: bool) {
+        self.muted.store(muted, Ordering::Relaxed);
     }
 
     pub fn set_gain(&self, linear: f32) {
@@ -132,6 +148,12 @@ mod tests {
         assert_eq!(s.gain(), 1.0);
         s.set_gain(0.5);
         assert_eq!(s.gain(), 0.5);
+        s.set_muted(true);
+        assert_eq!(s.gain(), 0.0);
+        s.set_gain(2.0);
+        assert_eq!(s.gain(), 0.0, "mover la ganancia no reactiva el micrófono");
+        s.set_muted(false);
+        assert_eq!(s.gain(), 2.0);
     }
 
     #[test]

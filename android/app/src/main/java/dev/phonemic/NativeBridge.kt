@@ -14,6 +14,7 @@ object NativeBridge {
     @JvmStatic external fun status(): String
     @JvmStatic external fun replyPairing(accept: Boolean): Boolean
     @JvmStatic external fun setGainDb(db: Float)
+    @JvmStatic external fun setMuted(muted: Boolean)
     @JvmStatic external fun fingerprint(filesDir: String): String
 
     fun statusObject(): Status = Status(JSONObject(status()))
@@ -29,6 +30,7 @@ class Status(private val j: JSONObject) {
     val peerFingerprint: String get() = j.optString("peer_fingerprint")
     val capture: String get() = j.optString("capture")
     val levelDb: Double get() = j.optDouble("level_db", -100.0)
+    val muted: Boolean get() = j.optBoolean("muted", false)
     val packetsSent: Long get() = j.optLong("packets_sent")
     val rttMs: Double get() = j.optDouble("rtt_ms")
     val pcBufferMs: Int get() = j.optInt("pc_buffer_ms")
